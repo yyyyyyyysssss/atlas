@@ -71,8 +71,8 @@ public class CertificateConverter {
             throw new IllegalArgumentException("Private key is required");
         }
 
-        if (password == null || password.length < 8) {
-            throw new IllegalArgumentException("PKCS12 password must contain at least 8 characters");
+        if (password == null || password.length < 6) {
+            throw new IllegalArgumentException("PKCS12 password must contain at least 6 characters");
         }
 
         try {

@@ -93,6 +93,15 @@ export const bindCertificate = async (file, ticket, label) => {
     }))
 }
 
+export const bindCertificateGenerate = async (password, ticket, label) => {
+    const req = {
+        password: password,
+        ticket: ticket,
+        label: label
+    }
+    return apiRequestWrapper(() => httpWrapper.post('/api/auth/account/certificate/generate', req))
+}
+
 export const unbindCertificate = async (req) => {
 
     return apiRequestWrapper(() => httpWrapper.delete('/api/auth/account/certificate', { data: req }))

@@ -221,12 +221,21 @@ public class AccountController {
                 .body(certificateBytes);
     }
 
+    @PostMapping("/certificate/generate")
+    public ResponseEntity<byte[]> bindCertificateGenerate(@AuthenticationPrincipal SecurityUser securityUser, @RequestBody @Validated CertificateGenerateDTO dto) {
+        byte[] certificateBytes = accountService.bindCertificateGenerate(securityUser.getId(), dto);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("application/x-pkcs12"))
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=\"atlas-client.p12\"")
+                .body(certificateBytes);
+    }
+
     @DeleteMapping("/certificate")
     public Result<Void> unbindCertificate(@AuthenticationPrincipal SecurityUser securityUser, @RequestBody @Validated CertificateUnbindDTO certificateUnbindDTO) {
         accountService.unbindCertificate(securityUser.getId(), certificateUnbindDTO);
         return ResultGenerator.ok();
     }
-
 
 
     @PostMapping("/thirdParty/provider")

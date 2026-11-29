@@ -555,6 +555,25 @@ public class AccountService {
 
     }
 
+    public byte[] bindCertificateGenerate(Long userId, CertificateGenerateDTO dto) {
+        // 安全风控凭证核验
+        validTicket(userId, dto.ticket());
+
+        CertificateServerGeneratedRequest serverGeneratedRequest = new CertificateServerGeneratedRequest(dto.password(), userId.toString());
+        byte[] certificateBytes = certificateService.serverGenerated(serverGeneratedRequest, CertificateIdentityType.USER);
+
+        CertificateInspectResponse response = certificateService.inspectPkcs12(new ByteArrayInputStream(certificateBytes), dto.password());
+
+        UserCertificateCredentials credentials = userCertificateCredentialsService.findByFingerprint(response.fingerprint());
+        if (credentials != null) {
+            throw new AuthServiceException("证书已存在，请勿重复绑定");
+        }
+        userCertificateCredentialsService.create(userId, dto.label(), response);
+
+        return certificateBytes;
+
+    }
+
     public void unbindCertificate(Long userId, CertificateUnbindDTO certificateUnbindDTO) {
         String ticket = certificateUnbindDTO.ticket();
         // 安全风控凭证核验

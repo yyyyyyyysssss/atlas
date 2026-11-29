@@ -28,14 +28,17 @@ import {
     KeyRound,
     Info,
     RefreshCw,
-    UploadIcon
+    UploadIcon,
+    ShieldCheck,
+    Download
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import SecurityStepVerify from './verifiers/SecurityStepVerify';
 import { useRequest } from 'ahooks';
-import { bindCertificate, unbindCertificate } from '../../../services/AccountService';
+import { bindCertificate, bindCertificateGenerate, unbindCertificate } from '../../../services/AccountService';
 import { downloadFileBySource } from '../../../utils/Download';
 import { t } from 'i18next';
+import { set } from 'lodash';
 
 const { Text, Title, Paragraph } = Typography;
 
@@ -130,7 +133,14 @@ const CertificateItem = ({ context, refresh }) => {
         getDefaultCertificateLabel
     );
 
+    const [issuedCertificate, setIssuedCertificate] = useState(null);
+
+    const [p12Password, setP12Password] = useState('');
+    const [confirmP12Password, setConfirmP12Password] = useState('');
+
     const { runAsync: bindCertificateAsync, loading: bindCertificateLoading } = useRequest(bindCertificate, { manual: true });
+
+    const { runAsync: bindCertificateGenerateAsync, loading: bindCertificateGenerateLoading } = useRequest(bindCertificateGenerate, { manual: true });
 
     const { runAsync: unbindCertificateAsync, loading: unbindCertificateLoading } = useRequest(unbindCertificate, { manual: true });
 
@@ -148,23 +158,53 @@ const CertificateItem = ({ context, refresh }) => {
     };
 
     const handleBindSubmit = async (ticket) => {
+        let response
+        let fileName
+        let fileType
         if (bindMode === 'CSR') {
             if (!csrFile) {
                 message.warning('请先上传 CSR 文件')
                 return
             }
-            console.log('提交 CSR 文件进行证书签发', csrFile)
-            const response = await bindCertificateAsync(csrFile, ticket, certificateLabel.trim())
-            const blob = response.data instanceof Blob
-                ? response.data
-                : response
-            downloadFileBySource(blob, 'atlas-client.crt')
+            response = await bindCertificateAsync(csrFile, ticket, certificateLabel.trim())
+            fileName = 'atlas-client.crt'
+            fileType = 'CRT'
         } else {
-            // TODO: Atlas 生成密钥并签发证书
+            if (!p12Password || p12Password.length < 6 || p12Password.length > 64) {
+                message.warning('P12 文件密码长度必须为 6-64 位');
+                return;
+            }
+            if (p12Password !== confirmP12Password) {
+                message.warning('两次输入的密码不一致');
+                return;
+            }
+            response = await bindCertificateGenerateAsync(p12Password, ticket, certificateLabel.trim())
+            fileName = 'atlas-client.p12'
+            fileType = 'P12'
         }
+        const blob = response.data instanceof Blob
+            ? response.data
+            : response
+        setIssuedCertificate({
+            blob,
+            fileName,
+            fileType,
+            label: certificateLabel.trim(),
+            downloaded: false
+        });
         message.success('证书签发成功')
-        handleCloseModal()
         refresh?.()
+    }
+
+    const handleDownloadCertificate = (certificate = issuedCertificate, force = false) => {
+        if (!certificate?.blob || (certificate.downloaded && !force)) {
+            return;
+        }
+        downloadFileBySource(issuedCertificate.blob, issuedCertificate.fileName)
+        setIssuedCertificate(prev => prev
+            ? { ...prev, downloaded: true }
+            : prev
+        );
     }
 
     /**
@@ -187,6 +227,9 @@ const CertificateItem = ({ context, refresh }) => {
     }
 
     const handleCloseModal = () => {
+        if (modalMode === 'bind' && issuedCertificate?.blob && !issuedCertificate.downloaded) {
+            handleDownloadCertificate(issuedCertificate);
+        }
         setModalMode(null);
         resetModalState()
     }
@@ -196,6 +239,9 @@ const CertificateItem = ({ context, refresh }) => {
         setCsrFile(null)
         setBindMode('CSR')
         setCertificateLabel(getDefaultCertificateLabel())
+        setIssuedCertificate(null)
+        setP12Password('')
+        setConfirmP12Password('')
     }
 
     const handleCsrFile = (file) => {
@@ -212,7 +258,7 @@ const CertificateItem = ({ context, refresh }) => {
         return false;
     }
 
-    const isBindLoading = bindCertificateLoading || unbindCertificateLoading
+    const isBindLoading = bindCertificateLoading || bindCertificateGenerateLoading || unbindCertificateLoading
 
     return (
         <Flex
@@ -439,7 +485,7 @@ const CertificateItem = ({ context, refresh }) => {
                 title={
                     <div style={{ marginBottom: 16 }}>
                         <Title level={4} style={{ margin: 0, fontWeight: 600 }}>
-                            {modalMode === 'unbind' ? '移除数字证书' : '绑定数字证书'}
+                            {modalMode === 'unbind' ? '移除数字证书' : '添加数字证书'}
                         </Title>
                     </div>
                 }
@@ -452,144 +498,269 @@ const CertificateItem = ({ context, refresh }) => {
                 footer={null}
             >
                 {modalMode === 'bind' && (
-                    <SecurityStepVerify
-                        scene="BIND_CERTIFICATE" // 后端风控定义对应的场景标识
-                        captchaScene="default"
-                        context={context}
-                        stepTitle="添加数字证书"
-                        confirmText={bindMode === 'CSR' ? '提交申请' : '生成并签发'}
-                        confirmLoading={isBindLoading}
-                        onCancel={handleCloseModal}
-                        onConfirm={handleBindSubmit}
-                    >
-                        <Flex vertical gap={12} style={{ padding: '4px 0 16px 0' }}>
-                            <Flex vertical gap={6}>
-                                <Flex align="center" justify="space-between">
-                                    <Text strong>证书名称</Text>
-                                    <Text type="secondary" style={{ fontSize: 12 }}>
-                                        可修改
-                                    </Text>
-                                </Flex>
-
-                                <Input
-                                    value={certificateLabel}
-                                    onChange={(e) => setCertificateLabel(e.target.value)}
-                                    placeholder="请输入证书名称"
-                                    maxLength={50}
-                                    showCount
+                    issuedCertificate ? (
+                        <Flex vertical gap={20} style={{ padding: '12px 0' }}>
+                            <Flex vertical align="center" gap={10}>
+                                <ShieldCheck
+                                    size={48}
+                                    color={token.colorSuccess}
                                 />
 
-                                <Text type="secondary" style={{ fontSize: 12 }}>
-                                    用于区分和管理已绑定的数字证书。
+                                <Title level={4} style={{ margin: 0 }}>
+                                    数字证书签发成功
+                                </Title>
+
+                                <Text type="secondary">
+                                    Atlas CA 已成功为您签发客户端身份认证证书。
                                 </Text>
                             </Flex>
-                            {bindMode === 'CSR' ? (
-                                <>
-                                    <Flex align="center" gap={8}>
-                                        <FileKey size={18} />
-                                        <Text strong>提交 CSR 申请证书</Text>
-                                        <Tag color="success">推荐</Tag>
-                                    </Flex>
 
-                                    <Paragraph type="secondary" style={{ fontSize: 13, margin: 0 }}>
-                                        在本地生成密钥对和证书签名请求（CSR），上传后由 Atlas CA 为您签发数字证书。
-                                    </Paragraph>
-                                    {!csrFile ? (
-                                        <Upload.Dragger
-                                            accept=".csr,.pem,.txt"
-                                            maxCount={1}
-                                            showUploadList={false}
-                                            beforeUpload={handleCsrFile}
-                                            pastable
-                                            tabIndex={0}
-                                            style={{ padding: '12px 0' }}
-                                        >
-                                            <Flex vertical align="center" gap={10}>
-                                                <FileKey size={32} color={token.colorPrimary} />
-
-                                                <Text strong>拖拽 CSR 文件到这里</Text>
-
-                                                <Text type="secondary" style={{ fontSize: 12 }}>
-                                                    或点击选择文件，也可以粘贴 PEM 格式的 CSR 内容
-                                                </Text>
-
-                                                <Tag>.csr / .pem / .txt</Tag>
-                                            </Flex>
-                                        </Upload.Dragger>
-                                    ) : (
-                                        <Flex
-                                            align="center"
-                                            gap={12}
-                                            style={{
-                                                padding: 14,
-                                                borderRadius: 8,
-                                                border: `1px solid ${token.colorBorder}`,
-                                                background: token.colorFillAlter
-                                            }}
-                                        >
-                                            <FileKey size={26} color={token.colorSuccess} />
-
-                                            <Flex vertical style={{ flex: 1, minWidth: 0 }}>
-                                                <Text strong ellipsis>{csrFile.name}</Text>
-                                                <Text type="secondary" style={{ fontSize: 12 }}>
-                                                    {(csrFile.size / 1024).toFixed(2)} KB · 已就绪
-                                                </Text>
-                                            </Flex>
-
-                                            <Button
-                                                type="text"
-                                                danger
-                                                size="small"
-                                                icon={<Trash2 size={15} />}
-                                                onClick={() => setCsrFile(null)}
-                                            >
-                                                移除
-                                            </Button>
-                                        </Flex>
-                                    )}
-                                    <Text type="secondary" style={{ fontSize: 12 }}>
-                                        支持 PEM 格式的 CSR 文件，请确保对应私钥由您自行保管。
-                                    </Text>
-                                </>
-                            ) : (
-                                <>
-                                    <Flex align="center" gap={8}>
-                                        <KeyRound size={18} />
-                                        <Text strong>由 Atlas 生成密钥</Text>
-                                    </Flex>
-
-                                    <Alert
-                                        type="info"
-                                        showIcon
-                                        message="由 Atlas 自动生成密钥对并签发证书"
-                                        description="Atlas 将生成密钥对并完成证书签发，随后提供安全方式获取证书及私钥。请妥善保管私钥。"
+                            <Card size="small">
+                                <Flex align="center" gap={12}>
+                                    <FileKey
+                                        size={28}
+                                        color={token.colorPrimary}
                                     />
-                                </>
-                            )}
 
-                            <div
-                                style={{
-                                    borderTop: `1px solid ${token.colorBorderSecondary}`,
-                                    paddingTop: 12
-                                }}
-                            >
+                                    <Flex vertical style={{ flex: 1, minWidth: 0 }}>
+                                        <Text strong ellipsis>
+                                            {issuedCertificate.fileName}
+                                        </Text>
+
+                                        <Text type="secondary" style={{ fontSize: 12 }}>
+                                            {issuedCertificate.fileType === 'CRT'
+                                                ? 'X.509 客户端证书 · PEM 格式'
+                                                : 'PKCS#12 证书及私钥文件'}
+                                        </Text>
+                                    </Flex>
+
+                                    <Tag color="success">已签发</Tag>
+                                </Flex>
+
                                 <Button
-                                    type="link"
-                                    size="small"
-                                    icon={<RefreshCw size={14} />}
-                                    style={{ padding: 0 }}
-                                    onClick={() => {
-                                        setBindMode(bindMode === 'CSR' ? 'ATLAS' : 'CSR');
-                                        setCsrFile(null);
+                                    type="primary"
+                                    block
+                                    icon={<Download style={{ transform: 'rotate(180deg)' }} />}
+                                    style={{ marginTop: 16 }}
+                                    onClick={() => handleDownloadCertificate(issuedCertificate, true)}
+                                >
+                                    {issuedCertificate?.downloaded ? '重新下载证书文件' : '下载证书文件'}
+                                </Button>
+                            </Card>
+
+                            <Alert
+                                type="info"
+                                showIcon
+                                message="证书文件的作用"
+                                description={
+                                    issuedCertificate.fileType === 'CRT'
+                                        ? '该文件包含 CA 签发的公钥证书，用于客户端身份认证。需要与您生成 CSR 时保存在本地的私钥配合使用。'
+                                        : '该文件包含数字证书及对应的私钥，可用于配置浏览器客户端证书认证。请妥善保管，不要上传或分享给他人。'
+                                }
+                            />
+
+                            <Alert
+                                type="warning"
+                                showIcon
+                                message={
+                                    issuedCertificate.fileType === 'CRT'
+                                        ? '请妥善保管本地私钥'
+                                        : '请妥善保管证书及私钥'
+                                }
+                                description={
+                                    issuedCertificate.fileType === 'CRT'
+                                        ? 'CSR 模式不会将私钥上传到 Atlas。下载的 CRT 文件不包含私钥，请保留生成 CSR 时使用的原始私钥，否则无法使用该证书完成身份认证。'
+                                        : 'P12 文件包含完整的私钥，任何获得该文件的人都可能使用您的身份进行认证。请妥善保管，不要上传、分享或发送给他人。建议将其保存在安全的位置。'
+                                }
+                            />
+
+                            <Button
+                                block
+                                onClick={handleCloseModal}
+                            >
+                                完成
+                            </Button>
+                        </Flex>
+                    ) : (
+                        <SecurityStepVerify
+                            scene="BIND_CERTIFICATE" // 后端风控定义对应的场景标识
+                            captchaScene="default"
+                            context={context}
+                            stepTitle="添加数字证书"
+                            confirmText={bindMode === 'CSR' ? '提交申请' : '生成并签发'}
+                            confirmLoading={isBindLoading}
+                            onCancel={handleCloseModal}
+                            onConfirm={handleBindSubmit}
+                        >
+                            <Flex vertical gap={12} style={{ padding: '4px 0 16px 0' }}>
+                                <Flex vertical gap={6}>
+                                    <Flex align="center" justify="space-between">
+                                        <Text strong>证书名称</Text>
+                                        <Text type="secondary" style={{ fontSize: 12 }}>
+                                            可修改
+                                        </Text>
+                                    </Flex>
+
+                                    <Input
+                                        value={certificateLabel}
+                                        onChange={(e) => setCertificateLabel(e.target.value)}
+                                        placeholder="请输入证书名称"
+                                        maxLength={50}
+                                        showCount
+                                    />
+
+                                    <Text type="secondary" style={{ fontSize: 12 }}>
+                                        用于区分和管理已绑定的数字证书。
+                                    </Text>
+                                </Flex>
+                                {bindMode === 'CSR' ? (
+                                    <>
+                                        <Flex align="center" gap={8}>
+                                            <FileKey size={18} />
+                                            <Text strong>提交 CSR 申请证书</Text>
+                                            <Tag color="success">推荐</Tag>
+                                        </Flex>
+
+                                        <Paragraph type="secondary" style={{ fontSize: 13, margin: 0 }}>
+                                            在本地生成密钥对和证书签名请求（CSR），上传后由 Atlas CA 为您签发数字证书。
+                                        </Paragraph>
+                                        {!csrFile ? (
+                                            <Upload.Dragger
+                                                accept=".csr,.pem,.txt"
+                                                maxCount={1}
+                                                showUploadList={false}
+                                                beforeUpload={handleCsrFile}
+                                                pastable
+                                                tabIndex={0}
+                                                style={{ padding: '12px 0' }}
+                                            >
+                                                <Flex vertical align="center" gap={10}>
+                                                    <FileKey size={32} color={token.colorPrimary} />
+
+                                                    <Text strong>拖拽 CSR 文件到这里</Text>
+
+                                                    <Text type="secondary" style={{ fontSize: 12 }}>
+                                                        或点击选择文件，也可以粘贴 PEM 格式的 CSR 内容
+                                                    </Text>
+
+                                                    <Tag>.csr / .pem / .txt</Tag>
+                                                </Flex>
+                                            </Upload.Dragger>
+                                        ) : (
+                                            <Flex
+                                                align="center"
+                                                gap={12}
+                                                style={{
+                                                    padding: 14,
+                                                    borderRadius: 8,
+                                                    border: `1px solid ${token.colorBorder}`,
+                                                    background: token.colorFillAlter
+                                                }}
+                                            >
+                                                <FileKey size={26} color={token.colorSuccess} />
+
+                                                <Flex vertical style={{ flex: 1, minWidth: 0 }}>
+                                                    <Text strong ellipsis>{csrFile.name}</Text>
+                                                    <Text type="secondary" style={{ fontSize: 12 }}>
+                                                        {(csrFile.size / 1024).toFixed(2)} KB · 已就绪
+                                                    </Text>
+                                                </Flex>
+
+                                                <Button
+                                                    type="text"
+                                                    danger
+                                                    size="small"
+                                                    icon={<Trash2 size={15} />}
+                                                    onClick={() => setCsrFile(null)}
+                                                >
+                                                    移除
+                                                </Button>
+                                            </Flex>
+                                        )}
+                                        <Text type="secondary" style={{ fontSize: 12 }}>
+                                            支持 PEM 格式的 CSR 文件，请确保对应私钥由您自行保管。
+                                        </Text>
+                                    </>
+                                ) : (
+                                    <>
+                                        <Flex align="center" gap={8}>
+                                            <KeyRound size={18} />
+                                            <Text strong>由 Atlas 生成密钥</Text>
+                                        </Flex>
+
+                                        <Paragraph
+                                            type="secondary"
+                                            style={{ fontSize: 13, margin: 0 }}
+                                        >
+                                            Atlas 将自动生成密钥对并签发数字证书，最终导出包含证书和私钥的 P12 文件。您只需设置文件保护密码，即可下载并导入使用。
+                                        </Paragraph>
+
+                                        <Flex vertical gap={6}>
+                                            <Text strong>设置 P12 文件密码</Text>
+
+                                            <Input.Password
+                                                value={p12Password}
+                                                onChange={(e) => setP12Password(e.target.value)}
+                                                placeholder="请输入 P12 文件密码"
+                                                maxLength={64}
+                                            />
+
+                                            <Text type="secondary" style={{ fontSize: 12 }}>
+                                                密码长度为 12-64 位，用于保护导出的证书及私钥文件。
+                                            </Text>
+                                        </Flex>
+
+                                        <Flex vertical gap={6}>
+                                            <Text strong>确认 P12 文件密码</Text>
+
+                                            <Input.Password
+                                                value={confirmP12Password}
+                                                onChange={(e) => setConfirmP12Password(e.target.value)}
+                                                placeholder="请再次输入 P12 文件密码"
+                                                maxLength={64}
+                                            />
+
+                                            {confirmP12Password &&
+                                                p12Password !== confirmP12Password && (
+                                                    <Text type="danger" style={{ fontSize: 12 }}>
+                                                        两次输入的密码不一致
+                                                    </Text>
+                                                )}
+                                        </Flex>
+
+                                        <Alert
+                                            type="warning"
+                                            showIcon
+                                            message="请妥善保管密码"
+                                            description="导入 P12 文件时需要输入此密码。Atlas 不保存该密码，遗忘后无法找回原始文件的访问密码。"
+                                        />
+                                    </>
+                                )}
+
+                                <div
+                                    style={{
+                                        borderTop: `1px solid ${token.colorBorderSecondary}`,
+                                        paddingTop: 12
                                     }}
                                 >
-                                    {bindMode === 'CSR'
-                                        ? '不想自己生成密钥？改用 Atlas 生成'
-                                        : '改为提交 CSR 申请'}
-                                </Button>
-                            </div>
-                        </Flex>
-                    </SecurityStepVerify>
+                                    <Button
+                                        type="link"
+                                        size="small"
+                                        icon={<RefreshCw size={14} />}
+                                        style={{ padding: 0 }}
+                                        onClick={() => {
+                                            setBindMode(bindMode === 'CSR' ? 'ATLAS' : 'CSR');
+                                            setCsrFile(null);
+                                        }}
+                                    >
+                                        {bindMode === 'CSR'
+                                            ? '不想自己生成密钥？改用 Atlas 生成'
+                                            : '改为提交 CSR 申请'}
+                                    </Button>
+                                </div>
+                            </Flex>
+                        </SecurityStepVerify>
+                    )
                 )}
 
                 {modalMode === 'unbind' && (

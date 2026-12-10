@@ -117,10 +117,6 @@ const SecurityTab = () => {
                     />
                 </div>
 
-
-
-
-
                 <Title level={4} style={{ marginBottom: 8, marginTop: 48, color: token.colorTextHeading }}>多重身份验证 (MFA)</Title>
                 <Paragraph type="secondary" style={{ marginBottom: 24 }}>
                     为您的账号增加一层额外的安全保护。首选身份验证器；若未绑定，将启用手势密码作为次选的二次校验手段。

@@ -35,7 +35,7 @@ spring:
             - id: auth_certificate_route
               uri: http://localhost:9096
               predicates:
-                - Path=/api/auth/login/certificate
+                - Path=/api/auth/certificate/challenge
               filters:
                 - StripPrefix=2
                 - name: forwardClientCertificate
@@ -50,6 +50,8 @@ spring:
                 - Path=/api/auth/**
               filters:
                 - StripPrefix=2
+                - RemoveRequestHeader=Client-Cert
+                - RemoveRequestHeader=Client-Cert-Chain
 
             # 文件服务
             - id: file_route

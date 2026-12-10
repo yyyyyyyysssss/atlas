@@ -5,7 +5,6 @@ import com.atlas.auth.domain.dto.*;
 import com.atlas.auth.service.LoginService;
 import com.atlas.common.core.response.Result;
 import com.atlas.common.core.response.ResultGenerator;
-import com.atlas.common.security.enums.ClientType;
 import com.atlas.common.security.model.TokenResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -53,10 +52,8 @@ public class LoginController {
     }
 
     @PostMapping("/login/certificate")
-    public Result<TokenResponse> loginCertificate(@RequestParam ClientType clientType,
-                                                  @RequestHeader(name = "Client-Cert", required = true) String clientCertificate,
-                                                  @RequestHeader(name = "Client-Cert-Chain", required = false) String clientCertificateChain) {
-        TokenResponse tokenResponse = loginService.loginCertificate(new CertificateLoginDTO(clientType, clientCertificate, clientCertificateChain));
+    public Result<TokenResponse> loginCertificate(@RequestBody @Validated CertificateLoginDTO certificateLoginDTO) {
+        TokenResponse tokenResponse = loginService.loginCertificate(certificateLoginDTO);
         return ResultGenerator.ok(tokenResponse);
     }
 

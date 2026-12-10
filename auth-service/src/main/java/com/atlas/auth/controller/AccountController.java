@@ -202,6 +202,15 @@ public class AccountController {
     }
 
 
+    @PostMapping("/certificate/verify")
+    public Result<VerifyCertificateVO> verifyCertificate(@AuthenticationPrincipal SecurityUser securityUser,
+                                                         @RequestBody @Validated CertificateVerifyDTO request) {
+        if (securityUser == null) {
+            return ResultGenerator.ok(new VerifyCertificateVO(false, null));
+        }
+        return ResultGenerator.ok(accountService.verifyCertificate(securityUser.getId(), request.challenge()));
+    }
+
     @PostMapping(value = "/certificate/csr", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<byte[]> bindCertificateCsr(@AuthenticationPrincipal SecurityUser securityUser,
                                                      @RequestPart("file") MultipartFile file,

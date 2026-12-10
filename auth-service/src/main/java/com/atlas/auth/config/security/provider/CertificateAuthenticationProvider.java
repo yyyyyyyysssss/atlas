@@ -1,6 +1,7 @@
 package com.atlas.auth.config.security.provider;
 
-import com.atlas.auth.domain.dto.CertificateAuthenticateResponse;
+import com.atlas.auth.config.exception.AuthServiceException;
+import com.atlas.auth.domain.dto.CertificateAuthenticationContext;
 import com.atlas.auth.domain.entity.UserCertificateCredentials;
 import com.atlas.auth.service.CertificateService;
 import com.atlas.auth.service.UserCertificateCredentialsService;
@@ -15,12 +16,13 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsChecker;
 
+import java.time.LocalDateTime;
 import java.util.Objects;
 
 /**
- *@Description
- *@Author ys
- *@Date 2026/11/19 10:43
+ * @Description
+ * @Author ys
+ * @Date 2026/11/19 10:43
  */
 @Slf4j
 public class CertificateAuthenticationProvider implements AuthenticationProvider {
@@ -33,7 +35,8 @@ public class CertificateAuthenticationProvider implements AuthenticationProvider
 
     private final UserDetailsChecker userDetailsChecker = new AccountStatusUserDetailsChecker();
 
-    public CertificateAuthenticationProvider(CertificateService certificateService, UserService userService, UserCertificateCredentialsService userCertificateCredentialsService) {
+    public CertificateAuthenticationProvider(CertificateService certificateService, UserService userService,
+            UserCertificateCredentialsService userCertificateCredentialsService) {
         this.certificateService = certificateService;
         this.userService = userService;
         this.userCertificateCredentialsService = userCertificateCredentialsService;
@@ -42,41 +45,47 @@ public class CertificateAuthenticationProvider implements AuthenticationProvider
     @Override
     public Authentication authenticate(Authentication authentication) throws AuthenticationException {
         CertificateAuthenticationToken certificateAuthenticationToken = (CertificateAuthenticationToken) authentication;
-        String clientCertificate = certificateAuthenticationToken.getClientCertificate();
-        String clientCertificateChain = certificateAuthenticationToken.getClientCertificateChain();
         try {
-            // 验证客户端证书
-            CertificateAuthenticateResponse authenticate = certificateService.authenticate(clientCertificate, clientCertificateChain);
+            CertificateAuthenticationContext context = certificateService.consumeLoginChallenge(
+                    certificateAuthenticationToken.getCredentials(), certificateAuthenticationToken.getCodeVerifier());
 
             // 查询证书凭证
-            UserCertificateCredentials credentials = userCertificateCredentialsService.findByFingerprint(authenticate.fingerprint());
+            UserCertificateCredentials credentials = userCertificateCredentialsService
+                    .findByFingerprint(context.fingerprint());
             if (credentials == null) {
-                log.warn("【证书认证】证书凭证不存在, fingerprint: {}", authenticate.fingerprint());
+                log.warn("【证书认证】证书凭证不存在, fingerprint: {}", context.fingerprint());
                 throw new BadCredentialsException("Certificate authentication failed");
             }
 
-            if (!Objects.equals(credentials.getUserId(), authenticate.userId())) {
-                log.warn("【证书认证】证书凭证不属于该用户, fingerprint: {}", authenticate.fingerprint());
+            if (!Objects.equals(credentials.getUserId(), context.userId())) {
+                log.warn("【证书认证】证书凭证不属于该用户, fingerprint: {}", context.fingerprint());
                 throw new BadCredentialsException("Certificate authentication failed");
             }
 
             if (!Boolean.TRUE.equals(credentials.getEnabled())) {
-                log.warn("【证书认证】证书凭证已禁用, fingerprint: {}", authenticate.fingerprint());
+                log.warn("【证书认证】证书凭证已禁用, fingerprint: {}", context.fingerprint());
                 throw new BadCredentialsException("Certificate authentication failed");
             }
 
             if (credentials.getRevokedTime() != null) {
-                log.warn("【证书认证】证书凭证已撤销, fingerprint: {}", authenticate.fingerprint());
+                log.warn("【证书认证】证书凭证已撤销, fingerprint: {}", context.fingerprint());
                 throw new BadCredentialsException("Certificate authentication failed");
             }
 
-            Long userId = authenticate.userId();
+            if (credentials.getNotAfter() == null || !credentials.getNotAfter().isAfter(LocalDateTime.now())) {
+                log.warn("【证书认证】证书凭证已过期, fingerprint: {}", context.fingerprint());
+                throw new BadCredentialsException("Certificate authentication failed");
+            }
+
+            Long userId = context.userId();
             UserDetails userDetails = userService.loadUserByUserId(userId);
 
             // 校验用户状态（是否被禁用、锁定等）
             userDetailsChecker.check(userDetails);
 
-            return new CertificateAuthenticationToken(userDetails, userDetails.getAuthorities());
+            return CertificateAuthenticationToken.authenticated(userDetails, userDetails.getAuthorities());
+        } catch (AuthServiceException e) {
+            throw new BadCredentialsException("Certificate authentication failed", e);
         } catch (AuthenticationException e) {
             throw e;
         } catch (Exception e) {

@@ -44,7 +44,7 @@ spring:
             - id: auth_certificate_route
               uri: http://auth-service
               predicates:
-                - Path=/api/auth/login/certificate
+                - Path=/api/auth/certificate/challenge
               filters:
                 - StripPrefix=2
                 - name: forwardClientCertificate
@@ -59,6 +59,8 @@ spring:
                 - Path=/api/auth/**
               filters:
                 - StripPrefix=2
+                - RemoveRequestHeader=Client-Cert
+                - RemoveRequestHeader=Client-Cert-Chain
 
             # 文件服务
             - id: file_route
@@ -100,6 +102,7 @@ security:
   authorize:
     permit:
       - /api/auth/login/*
+      - /api/auth/certificate/challenge
       - /api/auth/refreshToken
       - /api/auth/logout
       - /api/auth/.well-known/openid-configuration

@@ -9,11 +9,16 @@ import com.atlas.auth.config.security.certificate.model.CertificateProfile;
 import com.atlas.auth.config.security.certificate.model.CertificateSubject;
 import com.atlas.auth.config.security.certificate.model.IssuedCertificate;
 import com.atlas.auth.domain.dto.CertificateAuthenticateResponse;
+import com.atlas.auth.domain.dto.CertificateAuthenticationContext;
 import com.atlas.auth.domain.dto.CertificateClientGeneratedRequest;
 import com.atlas.auth.domain.dto.CertificateInspectResponse;
 import com.atlas.auth.domain.dto.CertificateServerGeneratedRequest;
+import com.atlas.auth.domain.vo.CertificateChallengeVO;
+import com.atlas.auth.enums.CertificateChallengePurpose;
 import com.atlas.auth.enums.CertificateIdentityType;
 import com.atlas.common.crypto.digest.DigestUtils;
+import com.atlas.common.crypto.random.SecureRandomUtils;
+import com.atlas.common.redis.utils.RedisHelper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -29,7 +34,9 @@ import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
+import java.time.Duration;
 import java.util.*;
+import java.util.regex.Pattern;
 
 /**
  * @Description
@@ -48,6 +55,16 @@ public class CertificateService {
     private final CertificateProperties certificateProperties;
 
     private final CertificateValidator certificateValidator;
+
+    private final RedisHelper redisHelper;
+
+    private static final String CERTIFICATE_CHALLENGE_PREFIX = "security:certificate-challenge:v2:";
+
+    private static final Duration CERTIFICATE_CHALLENGE_TTL = Duration.ofSeconds(60);
+
+    private static final Pattern CERTIFICATE_CHALLENGE_FORMAT = Pattern.compile("[A-Za-z0-9_-]{43}");
+
+    private static final Pattern CODE_VERIFIER_FORMAT = Pattern.compile("[A-Za-z0-9._~-]{43,128}");
 
     private static final String DEFAULT_PROFILE = "tls-client-rsa";
 
@@ -84,6 +101,69 @@ public class CertificateService {
             log.warn("Certificate authentication failed", e);
             throw new CertificateException("Certificate authentication failed", e);
         }
+    }
+
+    public CertificateChallengeVO createCertificateChallenge(String clientCertificate, String clientCertificateChain,
+                                                             CertificateChallengePurpose purpose, String codeChallenge) {
+        if (purpose == CertificateChallengePurpose.LOGIN) {
+            if (codeChallenge == null || !CERTIFICATE_CHALLENGE_FORMAT.matcher(codeChallenge).matches()) {
+                throw new AuthServiceException("证书登录需要有效的 S256 摘要");
+            }
+        } else if (purpose != CertificateChallengePurpose.ACCOUNT_VERIFY || codeChallenge != null) {
+            throw new AuthServiceException("证书挑战码用途或参数无效");
+        }
+
+        CertificateAuthenticateResponse certificate;
+        try {
+            certificate = authenticate(clientCertificate, clientCertificateChain);
+        } catch (CertificateException e) {
+            throw new AuthServiceException("客户端证书验证失败", e);
+        }
+
+        String challenge = SecureRandomUtils.generate();
+        var context = new CertificateAuthenticationContext(certificate.userId(), certificate.fingerprint());
+        redisHelper.setValue(certificateChallengeKey(purpose, challenge, codeChallenge), context, CERTIFICATE_CHALLENGE_TTL);
+
+        CertificateChallengeVO.CertificateIdentifier identifier = null;
+        if (purpose == CertificateChallengePurpose.LOGIN) {
+            String fingerprint = certificate.fingerprint();
+            String suffix = fingerprint.substring(fingerprint.length() - 8).toUpperCase(Locale.ROOT);
+            identifier = new CertificateChallengeVO.CertificateIdentifier(suffix);
+        }
+        return new CertificateChallengeVO(challenge, CERTIFICATE_CHALLENGE_TTL.toSeconds(), identifier);
+    }
+
+    public CertificateAuthenticationContext consumeLoginChallenge(String challenge, String codeVerifier) {
+        if (codeVerifier == null || !CODE_VERIFIER_FORMAT.matcher(codeVerifier).matches()) {
+            throw new AuthServiceException("证书挑战码或校验码无效");
+        }
+        byte[] digest = DigestUtils.digest(codeVerifier.getBytes(StandardCharsets.US_ASCII), "SHA-256");
+        String codeChallenge = Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
+        return consumeCertificateChallenge(CertificateChallengePurpose.LOGIN, challenge, codeChallenge);
+    }
+
+    public CertificateAuthenticationContext consumeAccountVerificationChallenge(String challenge) {
+        return consumeCertificateChallenge(CertificateChallengePurpose.ACCOUNT_VERIFY, challenge, null);
+    }
+
+    private CertificateAuthenticationContext consumeCertificateChallenge(CertificateChallengePurpose purpose,
+                                                                          String challenge, String codeChallenge) {
+        if (challenge == null || !CERTIFICATE_CHALLENGE_FORMAT.matcher(challenge).matches()) {
+            throw new AuthServiceException("证书挑战码无效或已失效");
+        }
+
+        CertificateAuthenticationContext context = redisHelper.getValueAndDelete(
+                certificateChallengeKey(purpose, challenge, codeChallenge), CertificateAuthenticationContext.class);
+        if (context == null) {
+            throw new AuthServiceException("证书挑战码无效或已失效");
+        }
+        return context;
+    }
+
+    private String certificateChallengeKey(CertificateChallengePurpose purpose, String challenge, String codeChallenge) {
+        // 用途和 S256 摘要参与键匹配，只有完整匹配的 GETDEL 才会消费挑战码。
+        String key = CERTIFICATE_CHALLENGE_PREFIX + purpose.name() + ":" + challenge;
+        return codeChallenge == null ? key : key + ":" + codeChallenge;
     }
 
     // Atlas 生成密钥对并签发证书，返回 PKCS#12。

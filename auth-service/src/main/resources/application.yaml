@@ -85,6 +85,7 @@ security:
   authorize:
     permit:
       - /login/*
+      - /certificate/challenge
       - /refreshToken
       - /oauth2/oidc/logout
       - /oauth2/consent

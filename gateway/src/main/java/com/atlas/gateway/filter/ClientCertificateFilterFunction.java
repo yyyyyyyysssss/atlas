@@ -2,6 +2,7 @@ package com.atlas.gateway.filter;
 
 import com.atlas.gateway.enums.CertificateMode;
 import org.springframework.http.HttpStatus;
+import org.springframework.util.StringUtils;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.function.HandlerFilterFunction;
 import org.springframework.web.servlet.function.ServerRequest;
@@ -107,7 +108,7 @@ public final class ClientCertificateFilterFunction {
     private static ClientCertificateChain resolveForwardedCertificate(ServerRequest request) {
         String encodedCertificate = request.headers().firstHeader(CLIENT_CERT_HEADER);
 
-        if (encodedCertificate.isBlank()) {
+        if (!StringUtils.hasText(encodedCertificate)) {
             return null;
         }
 
@@ -118,7 +119,7 @@ public final class ClientCertificateFilterFunction {
             // 解析中间 CA 证书链
             List<X509Certificate> chain = new ArrayList<>();
             String encodedChain = request.headers().firstHeader(CLIENT_CERT_CHAIN_HEADER);
-            if (!encodedChain.isBlank()) {
+            if (StringUtils.hasText(encodedChain)) {
                 chain.addAll(decodePemCertificates(encodedChain));
             }
 

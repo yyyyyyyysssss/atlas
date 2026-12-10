@@ -1,5 +1,7 @@
 import { apiRequestWrapper } from "./ApiRequestWrapper"
 import httpWrapper from "./AxiosWrapper"
+import { requestCertificateChallenge } from "./CertificateService"
+import { generateChallenge, generateVerifier } from "../utils/pkce"
 import Cookies from 'js-cookie'
 
 
@@ -35,6 +37,21 @@ export const webauthnLogin = async (webauthnId, req) => {
 export const web3WalletLogin = async (req) => {
 
     return apiRequestWrapper(() => httpWrapper.post('/api/auth/login/web3', req))
+}
+
+export const certificateLogin = async (clientType, signal) => {
+    if (!window.crypto?.subtle) {
+        throw new Error('CERTIFICATE_CONNECTION_FAILED')
+    }
+    const codeVerifier = generateVerifier()
+    const codeChallenge = await generateChallenge(codeVerifier)
+    const { challenge } = await requestCertificateChallenge({
+        purpose: 'LOGIN',
+        codeChallenge,
+        signal,
+    })
+    signal?.throwIfAborted()
+    return apiRequestWrapper(() => httpWrapper.post('/api/auth/login/certificate', { clientType, challenge, codeVerifier }))
 }
 
 // 手势登录

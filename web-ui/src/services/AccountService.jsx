@@ -1,6 +1,7 @@
 
 import { apiRequestWrapper } from "./ApiRequestWrapper"
 import httpWrapper from "./AxiosWrapper"
+import { requestCertificateChallenge } from "./CertificateService"
 
 
 
@@ -87,10 +88,11 @@ export const bindCertificate = async (file, ticket, label) => {
     formData.append('ticket', ticket)
     formData.append('label', label)
     return apiRequestWrapper(() => httpWrapper.post('/api/auth/account/certificate/csr', formData, {
+        responseType: 'blob',
         headers: {
             'Content-Type': 'multipart/form-data',
         },
-    }))
+    }), { raw: true })
 }
 
 export const bindCertificateGenerate = async (password, ticket, label) => {
@@ -99,12 +101,31 @@ export const bindCertificateGenerate = async (password, ticket, label) => {
         ticket: ticket,
         label: label
     }
-    return apiRequestWrapper(() => httpWrapper.post('/api/auth/account/certificate/generate', req))
+    return apiRequestWrapper(() => httpWrapper.post('/api/auth/account/certificate/generate', req, {
+        responseType: 'blob',
+    }), { raw: true })
 }
 
 export const unbindCertificate = async (req) => {
 
     return apiRequestWrapper(() => httpWrapper.delete('/api/auth/account/certificate', { data: req }))
+}
+
+export const verifyCertificate = async () => {
+    const { challenge } = await requestCertificateChallenge({ purpose: 'ACCOUNT_VERIFY' })
+
+    let verification
+    try {
+        verification = await apiRequestWrapper(
+            () => httpWrapper.post('/api/auth/account/certificate/verify', { challenge })
+        )
+    } catch {
+        return
+    }
+    if (!verification?.verified || !verification.ticket) {
+        throw new Error('CERTIFICATE_VERIFICATION_FAILED')
+    }
+    return verification
 }
 
 export const initTotp = async (req) => {

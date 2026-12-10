@@ -12,6 +12,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.security.authentication.AccountStatusUserDetailsChecker;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.webauthn.api.Bytes;
 import org.springframework.security.web.webauthn.api.CredentialRecord;
 import org.springframework.stereotype.Service;
@@ -21,6 +23,7 @@ import org.springframework.util.CollectionUtils;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -69,6 +72,10 @@ public class AccountService {
     private final ApplicationEventPublisher eventPublisher;
 
     private final CertificateService certificateService;
+
+    private final UserService userService;
+
+    private final AccountStatusUserDetailsChecker accountStatusChecker = new AccountStatusUserDetailsChecker();
 
     public AccountSecurityVO getAccountSecurity(Long userId) {
         // 账号标识
@@ -534,6 +541,27 @@ public class AccountService {
 
         // 发布审计日志事件
         eventPublisher.publishEvent(new AuditLogEvent(userId, "解绑 Web3 钱包", "user-web3"));
+    }
+
+    public VerifyCertificateVO verifyCertificate(Long userId, String challenge) {
+        try {
+            CertificateAuthenticationContext context = certificateService.consumeAccountVerificationChallenge(challenge);
+            if (!userId.equals(context.userId())) {
+                return new VerifyCertificateVO(false, null);
+            }
+
+            UserCertificateCredentials credentials = userCertificateCredentialsService.findByFingerprint(context.fingerprint());
+            if (credentials == null || !userId.equals(credentials.getUserId())
+                    || !Boolean.TRUE.equals(credentials.getEnabled()) || credentials.getRevokedTime() != null
+                    || credentials.getNotAfter() == null || !credentials.getNotAfter().isAfter(LocalDateTime.now())) {
+                return new VerifyCertificateVO(false, null);
+            }
+            accountStatusChecker.check(userService.loadUserByUserId(userId));
+        } catch (AuthenticationException | AuthServiceException e) {
+            log.debug("客户端证书风控验证未通过: {}", e.getMessage());
+            return new VerifyCertificateVO(false, null);
+        }
+        return new VerifyCertificateVO(true, generateTicket(userId));
     }
 
     public byte[] bindCertificateCsr(Long userId, CertificateBindDTO dto) {

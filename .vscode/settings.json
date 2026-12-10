@@ -1,6 +1,8 @@
 {
     "java.import.maven.enabled": true,
     "java.import.gradle.enabled": false,
+    "java.autobuild.enabled": false,
+    "java.debug.settings.forceBuildBeforeLaunch": false,
     "editor.tabSize": 4,
     "editor.insertSpaces": true,
     "files.encoding": "utf8",

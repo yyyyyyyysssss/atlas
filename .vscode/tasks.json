@@ -2,6 +2,108 @@
     "version": "2.0.0",
     "tasks": [
         {
+            "label": "Atlas: Build Backend",
+            "type": "shell",
+            "command": "mvn",
+            "args": [
+                "-pl",
+                "auth-service,user-service,gateway,file-service,notification-service",
+                "-am",
+                "-DskipTests",
+                "compile"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": "build",
+            "problemMatcher": []
+        },
+        {
+            "label": "Atlas: Build Auth Service",
+            "type": "shell",
+            "command": "mvn",
+            "args": [
+                "-pl",
+                "auth-service",
+                "-am",
+                "-DskipTests",
+                "compile"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": "build",
+            "problemMatcher": []
+        },
+        {
+            "label": "Atlas: Build User Service",
+            "type": "shell",
+            "command": "mvn",
+            "args": [
+                "-pl",
+                "user-service",
+                "-am",
+                "-DskipTests",
+                "compile"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": "build",
+            "problemMatcher": []
+        },
+        {
+            "label": "Atlas: Build Gateway",
+            "type": "shell",
+            "command": "mvn",
+            "args": [
+                "-pl",
+                "gateway",
+                "-am",
+                "-DskipTests",
+                "compile"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": "build",
+            "problemMatcher": []
+        },
+        {
+            "label": "Atlas: Build File Service",
+            "type": "shell",
+            "command": "mvn",
+            "args": [
+                "-pl",
+                "file-service",
+                "-am",
+                "-DskipTests",
+                "compile"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": "build",
+            "problemMatcher": []
+        },
+        {
+            "label": "Atlas: Build Notification Service",
+            "type": "shell",
+            "command": "mvn",
+            "args": [
+                "-pl",
+                "notification-service",
+                "-am",
+                "-DskipTests",
+                "compile"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": "build",
+            "problemMatcher": []
+        },
+        {
             "label": "Atlas: Web UI",
             "type": "shell",
             "command": "npm run dev",

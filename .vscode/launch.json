@@ -1,0 +1,77 @@
+{
+    "configurations": [
+        {
+            "type": "java",
+            "name": "Atlas: Auth Service",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "mainClass": "com.atlas.auth.AuthServiceApplication",
+            "projectName": "com.atlas.auth-auth-service",
+            "args": "",
+            "envFile": "${workspaceFolder}/.env"
+        },
+        {
+            "type": "java",
+            "name": "Atlas: User Service",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "mainClass": "com.atlas.user.UserServiceApplication",
+            "projectName": "com.atlas.user-user-service",
+            "args": "",
+            "envFile": "${workspaceFolder}/.env"
+        },
+        {
+            "type": "java",
+            "name": "Atlas: Gateway",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "mainClass": "com.atlas.gateway.GatewayApplication",
+            "projectName": "com.atlas.gateway-gateway",
+            "args": "",
+            "envFile": "${workspaceFolder}/.env"
+        },
+        {
+            "type": "java",
+            "name": "Atlas: File Service",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "mainClass": "com.atlas.file.FileServiceApplication",
+            "projectName": "com.atlas.file-file-service",
+            "args": "",
+            "envFile": "${workspaceFolder}/.env"
+        },
+        {
+            "type": "java",
+            "name": "Atlas: Notification Service",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "mainClass": "com.atlas.notification.NotificationServiceApplication",
+            "projectName": "com.atlas.notification-notification-service",
+            "args": "",
+            "envFile": "${workspaceFolder}/.env"
+        }
+    ],
+    "compounds": [
+        {
+            "name": "Atlas: All Service",
+            "configurations": [
+                "Atlas: Auth Service",
+                "Atlas: User Service",
+                "Atlas: Gateway",
+                "Atlas: File Service",
+                "Atlas: Notification Service"
+            ],
+            "stopAll": true
+        },
+        {
+            "name": "Atlas: Backend",
+            "configurations": [
+                "Atlas: Auth Service",
+                "Atlas: User Service",
+                "Atlas: Gateway",
+                "Atlas: Notification Service"
+            ],
+            "stopAll": true
+        }
+    ]
+}

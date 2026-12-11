@@ -1,0 +1,93 @@
+.identity-provider-page {
+    max-width: 1200px;
+    padding: 12px 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+}
+
+.identity-provider-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+    gap: 20px;
+}
+
+.identity-provider-card__body {
+    padding: 20px;
+}
+
+.identity-provider-card__logo {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+}
+
+.identity-provider-card__heading {
+    min-width: 0;
+}
+
+.identity-provider-card__name-form {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 28px;
+}
+
+.identity-provider-card__details {
+    padding: 12px;
+}
+
+.identity-provider-card__footer {
+    padding: 14px 20px;
+}
+
+.identity-provider-protocol-page {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    width: 100%;
+    min-width: 0;
+    padding-block: 8px;
+}
+
+.identity-provider-protocol-page__tabs {
+    flex: 1;
+}
+
+.identity-provider-protocol-page__tabs > .ant-tabs-nav {
+    padding: 12px 0;
+}
+
+.identity-provider-protocol-page__tabs.ant-tabs-left > .ant-tabs-nav {
+    width: clamp(160px, 17vw, 216px);
+}
+
+.identity-provider-protocol-page__tabs.ant-tabs-left > .ant-tabs-content-holder > .ant-tabs-content > .ant-tabs-tabpane {
+    padding-left: 0;
+}
+
+.identity-provider-protocol-page__body {
+    min-width: 0;
+    padding: clamp(16px, 2.5vw, 32px);
+}
+
+.identity-provider-oidc-form__fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 24px;
+}
+
+.identity-provider-oidc-form__full-row {
+    grid-column: 1 / -1;
+}
+
+.identity-provider-oidc-form__json {
+    font-family: ui-monospace, Consolas, monospace;
+}
+
+@media (max-width: 767px) {
+    .identity-provider-oidc-form__fields {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

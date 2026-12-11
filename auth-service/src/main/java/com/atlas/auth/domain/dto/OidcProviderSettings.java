@@ -13,7 +13,7 @@ public record OidcProviderSettings(
         String scope,
         String issuerUrl,
         ExtraParams extraParams
-) implements SsoSettings, Decryptable<OidcProviderSettings>, BaseUrlAppliable<OidcProviderSettings>{
+) implements SsoSettings, Decryptable<OidcProviderSettings>, Encryptable<OidcProviderSettings>, BaseUrlAppliable<OidcProviderSettings>{
 
     private static final String BASE_URL_PLACEHOLDER = "{{baseUrl}}";
 
@@ -29,16 +29,16 @@ public record OidcProviderSettings(
 
     @Override
     public OidcProviderSettings decrypt(String key) {
-        String decryptedSecret = AESUtils.decrypt(this.clientSecret, key);
-        return new OidcProviderSettings(
-                this.clientName,
-                this.clientId,
-                decryptedSecret,
-                this.redirectUrl,
-                this.scope,
-                this.issuerUrl,
-                this.extraParams
-        );
+        return clientSecret == null ? this : withSecret(AESUtils.decrypt(clientSecret, key));
+    }
+
+    @Override
+    public OidcProviderSettings encrypt(String key) {
+        return clientSecret == null ? this : withSecret(AESUtils.encrypt(clientSecret, key));
+    }
+
+    private OidcProviderSettings withSecret(String secret) {
+        return new OidcProviderSettings(clientName, clientId, secret, redirectUrl, scope, issuerUrl, extraParams);
     }
 
     @Override

@@ -28,7 +28,7 @@ public abstract class AbstractProviderEngine {
         if (ssoProvider == null) {
             log.warn("未找到提供商配置: {}, 使用默认客户端", provider);
         }
-        return (ssoProvider != null && ssoProvider.getUseProxy()) ? proxyRestClient : defaultRestClient;
+        return (ssoProvider != null && Boolean.TRUE.equals(ssoProvider.getUseProxy())) ? proxyRestClient : defaultRestClient;
     }
 
 }

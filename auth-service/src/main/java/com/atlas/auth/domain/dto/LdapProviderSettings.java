@@ -41,7 +41,7 @@ public record LdapProviderSettings(
     @Override
     public LdapProviderSettings encrypt(String key) {
         Objects.requireNonNull(key, "key must not be null");
-        String encrypt = AESUtils.encrypt(bindPassword, key);
+        String encrypt = bindPassword == null ? null : AESUtils.encrypt(bindPassword, key);
         return new LdapProviderSettings(
                 url,
                 baseDn,

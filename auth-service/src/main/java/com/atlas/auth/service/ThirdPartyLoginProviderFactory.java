@@ -47,6 +47,12 @@ public class ThirdPartyLoginProviderFactory {
     }
 
     public ThirdPartyLoginProvider getProvider(String providerName, SsoProviderProtocol protocol) {
+        if (IdentityProviderService.isManaged(providerName)) {
+            SsoProvider settings = ssoProviderService.getProvider(providerName);
+            if (settings != null && !Boolean.TRUE.equals(settings.getEnabled())) {
+                throw providerUnavailable(providerName, protocol);
+            }
+        }
         String uniqueKey = buildKey(providerName, protocol);
         ThirdPartyLoginProvider provider = providers.get(uniqueKey);
         if (provider != null) {
@@ -71,8 +77,8 @@ public class ThirdPartyLoginProviderFactory {
 
     public ThirdPartyLoginProvider createProvider(String providerName, SsoProviderProtocol protocol){
         SsoProvider ssoProvider = ssoProviderService.getProvider(providerName);
-        if (ssoProvider == null || !ssoProvider.getEnabled()) {
-            throw new AuthServiceException("系统未启用或不支持该三方登录: [" + providerName + "] 协议: [" + protocol.name() + "]");
+        if (ssoProvider == null || !Boolean.TRUE.equals(ssoProvider.getEnabled())) {
+            throw providerUnavailable(providerName, protocol);
         }
         ThirdPartyLoginProvider provider;
         switch (protocol){
@@ -84,6 +90,10 @@ public class ThirdPartyLoginProviderFactory {
         }
         beanFactory.autowireBean(provider);
         return provider;
+    }
+
+    private AuthServiceException providerUnavailable(String providerName, SsoProviderProtocol protocol) {
+        return new AuthServiceException("系统未启用或不支持该三方登录: [" + providerName + "] 协议: [" + protocol.name() + "]");
     }
 
 

@@ -4,6 +4,8 @@ import com.atlas.auth.config.exception.AuthServiceException;
 import com.atlas.auth.domain.dto.CertificateClientGeneratedRequest;
 import com.atlas.auth.domain.dto.CertificateInspectResponse;
 import com.atlas.auth.domain.dto.CertificateServerGeneratedRequest;
+import com.atlas.auth.domain.vo.CertificateChallengeVO;
+import com.atlas.auth.enums.CertificateChallengePurpose;
 import com.atlas.auth.enums.CertificateIdentityType;
 import com.atlas.auth.service.CertificateService;
 import com.atlas.common.core.response.Result;
@@ -32,6 +34,19 @@ public class CertificateController {
 
 
     private final CertificateService certificateService;
+
+    @PostMapping(value = "/challenge", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Result<CertificateChallengeVO>> createChallenge(
+            @RequestHeader("Client-Cert") String clientCertificate,
+            @RequestHeader(value = "Client-Cert-Chain", required = false) String clientCertificateChain,
+            @RequestParam(defaultValue = "ACCOUNT_VERIFY") CertificateChallengePurpose purpose,
+            @RequestParam(required = false) String codeChallenge) {
+        CertificateChallengeVO challenge = certificateService.createCertificateChallenge(
+                clientCertificate, clientCertificateChain, purpose, codeChallenge);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ResultGenerator.ok(challenge));
+    }
 
     // Atlas 生成密钥对并签发证书，直接返回 PKCS#12 文件。
     @PostMapping("/serverGenerated")

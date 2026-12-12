@@ -23,6 +23,8 @@ const MenuManage = lazy(() => import('../pages/system-manage/menu-manage'))
 const PositionManage = lazy(() => import('../pages/system-manage/pos-manage'))
 const DictManage = lazy(() => import('../pages/system-manage/dict-manage'))
 const DictItemManage = lazy(() => import('../pages/system-manage/dict-manage/dict-item'))
+const IdentityProvider = lazy(() => import('../pages/identity-provider'))
+const IdentityProviderProtocols = lazy(() => import('../pages/identity-provider/protocols'))
 
 const NotificationAnnouncement = lazy(() => import('../pages/notification-center/announcement'))
 const AnnouncementDetails = lazy(() => import('../pages/notification-center/announcement/details'))
@@ -188,6 +190,22 @@ export const routes = [
                         defaultIcon: <LayoutDashboard size={18} />,
                         protected: true,
                         requiredPermissions: ['dashboard:overview']
+                    }
+                ]
+            },
+            {
+                path: 'identity-provider',
+                breadcrumbName: '身份源',
+                defaultIcon: <ShieldCheck size={18} />,
+                element: <Outlet />,
+                protected: true,
+                requiredPermissions: ['identity-provider'],
+                children: [
+                    { index: true, element: <IdentityProvider /> },
+                    {
+                        path: ':provider/protocols',
+                        breadcrumbName: '协议配置',
+                        element: <IdentityProviderProtocols />
                     }
                 ]
             },

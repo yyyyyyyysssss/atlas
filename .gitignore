@@ -33,8 +33,10 @@ build/
 !**/src/test/**/build/
 
 ### VS Code ###
-.vscode/
-.history
+.vscode/*
+!.vscode/launch.json
+!.vscode/tasks.json
+!.vscode/settings.json
 
 ### Python ###
 # 虚拟环境 (Virtual Environments)

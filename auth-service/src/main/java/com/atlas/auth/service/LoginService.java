@@ -86,7 +86,8 @@ public class LoginService {
 
     // 证书认证
     public TokenResponse loginCertificate(CertificateLoginDTO certificateLoginDTO) {
-        CertificateAuthenticationToken certificateAuthenticationToken = new CertificateAuthenticationToken(certificateLoginDTO.clientCertificate(), certificateLoginDTO.clientCertificateChain());
+        CertificateAuthenticationToken certificateAuthenticationToken =
+                CertificateAuthenticationToken.unauthenticated(certificateLoginDTO.challenge(), certificateLoginDTO.codeVerifier());
         return login(certificateAuthenticationToken, certificateLoginDTO.clientType());
     }
 

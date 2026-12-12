@@ -158,17 +158,12 @@ const CertificateItem = ({ context, refresh }) => {
     };
 
     const handleBindSubmit = async (ticket) => {
-        let response
-        let fileName
-        let fileType
-        if (bindMode === 'CSR') {
+        const isCsr = bindMode === 'CSR'
+        if (isCsr) {
             if (!csrFile) {
                 message.warning('请先上传 CSR 文件')
                 return
             }
-            response = await bindCertificateAsync(csrFile, ticket, certificateLabel.trim())
-            fileName = 'atlas-client.crt'
-            fileType = 'CRT'
         } else {
             if (!p12Password || p12Password.length < 6 || p12Password.length > 64) {
                 message.warning('P12 文件密码长度必须为 6-64 位');
@@ -178,18 +173,37 @@ const CertificateItem = ({ context, refresh }) => {
                 message.warning('两次输入的密码不一致');
                 return;
             }
-            response = await bindCertificateGenerateAsync(p12Password, ticket, certificateLabel.trim())
-            fileName = 'atlas-client.p12'
-            fileType = 'P12'
         }
-        const blob = response.data instanceof Blob
-            ? response.data
-            : response
+
+        const label = certificateLabel.trim()
+        let response
+        try {
+            response = isCsr
+                ? await bindCertificateAsync(csrFile, ticket, label)
+                : await bindCertificateGenerateAsync(p12Password, ticket, label)
+        } catch {
+            return
+        }
+
+        // AxiosWrapper extracts JSON bodies, while file responses retain the Axios response.
+        const blob = response instanceof Blob ? response : response?.data
+        const contentType = blob?.type?.split(';')[0]
+        const expectedType = isCsr ? 'application/x-pem-file' : 'application/x-pkcs12'
+        if (!(blob instanceof Blob) || !blob.size || contentType !== expectedType) {
+            let errorMessage = t('证书下载失败，服务端未返回有效的证书文件')
+            if (blob instanceof Blob && contentType === 'application/json') {
+                const result = await blob.text().then(JSON.parse).catch(() => null)
+                errorMessage = result?.message || errorMessage
+            }
+            message.error(errorMessage)
+            return
+        }
+
         setIssuedCertificate({
             blob,
-            fileName,
-            fileType,
-            label: certificateLabel.trim(),
+            fileName: isCsr ? 'atlas-client.crt' : 'atlas-client.p12',
+            fileType: isCsr ? 'CRT' : 'P12',
+            label,
             downloaded: false
         });
         message.success('证书签发成功')
@@ -197,10 +211,10 @@ const CertificateItem = ({ context, refresh }) => {
     }
 
     const handleDownloadCertificate = (certificate = issuedCertificate, force = false) => {
-        if (!certificate?.blob || (certificate.downloaded && !force)) {
+        if (!(certificate?.blob instanceof Blob) || (certificate.downloaded && !force)) {
             return;
         }
-        downloadFileBySource(issuedCertificate.blob, issuedCertificate.fileName)
+        downloadFileBySource(certificate.blob, certificate.fileName)
         setIssuedCertificate(prev => prev
             ? { ...prev, downloaded: true }
             : prev

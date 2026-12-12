@@ -1,10 +1,16 @@
 package com.atlas.auth.domain.dto;
 
+import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.JsonDeserializer;
+import com.fasterxml.jackson.databind.JsonMappingException;
+import com.fasterxml.jackson.databind.JsonSerializer;
+import com.fasterxml.jackson.databind.SerializerProvider;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.fasterxml.jackson.databind.exc.MismatchedInputException;
+import org.springframework.core.io.AbstractResource;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.DefaultResourceLoader;
 import org.springframework.core.io.Resource;
@@ -12,6 +18,7 @@ import org.springframework.core.io.ResourceLoader;
 import org.springframework.security.saml2.provider.service.registration.Saml2MessageBinding;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.Base64;
 import java.util.List;
 
@@ -52,8 +59,39 @@ public record Saml2ProviderSettings(
 
     public record Credential(
             @JsonDeserialize(using = Credential.ResourceDeserializer.class)
+            @JsonSerialize(using = Credential.ResourceSerializer.class)
             Resource certificateLocation
     ) {
+
+        public static class ResourceSerializer extends JsonSerializer<Resource> {
+            @Override
+            public void serialize(Resource resource, JsonGenerator gen, SerializerProvider serializers) throws IOException {
+                if (!(resource instanceof ReferencedResource referenced)) {
+                    throw JsonMappingException.from(gen, "Missing SAML certificate location reference");
+                }
+                gen.writeString(referenced.reference);
+            }
+        }
+
+        private static class ReferencedResource extends AbstractResource {
+            private final String reference;
+            private final Resource resource;
+
+            private ReferencedResource(String reference, Resource resource) {
+                this.reference = reference;
+                this.resource = resource;
+            }
+
+            @Override
+            public InputStream getInputStream() throws IOException {
+                return resource.getInputStream();
+            }
+
+            @Override
+            public String getDescription() {
+                return resource.getDescription();
+            }
+        }
 
         // 将反序列化器定义为静态内部类
         public static class ResourceDeserializer extends JsonDeserializer<Resource> {
@@ -83,9 +121,9 @@ public record Saml2ProviderSettings(
                         );
                     }
                     // 拿到环境变量的值后继续调用此方法 这样环境变量里既可以配普通路径，也可以直接配 Base64 文本等
-                    return parseActualResource(envValue, p);
+                    return new ReferencedResource(value, parseActualResource(envValue, p));
                 }
-                return parseActualResource(value, p);
+                return new ReferencedResource(value, parseActualResource(value, p));
             }
 
             private Resource parseActualResource(String value, JsonParser p) throws MismatchedInputException {

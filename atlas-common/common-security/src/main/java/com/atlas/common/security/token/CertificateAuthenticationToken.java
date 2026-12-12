@@ -3,6 +3,7 @@ package com.atlas.common.security.token;
 import com.atlas.common.security.enums.AuthAssuranceLevel;
 import com.atlas.common.security.utils.JsonNodeUtils;
 import com.fasterxml.jackson.annotation.JsonAutoDetect;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.fasterxml.jackson.core.JsonParser;
@@ -11,7 +12,6 @@ import com.fasterxml.jackson.databind.JsonDeserializer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
-import lombok.Getter;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.core.GrantedAuthority;
 
@@ -24,31 +24,32 @@ import java.util.List;
  *@Author ys
  *@Date 2026/11/19 10:44
  */
-@Getter
 public class CertificateAuthenticationToken extends AbstractAuthenticationToken implements AssuranceLevelAware {
 
-    private Object principal;
+    private final Object principal;
 
-    private String clientCertificate;
+    @JsonIgnore
+    private String challenge;
 
-    private String clientCertificateChain;
+    @JsonIgnore
+    private String codeVerifier;
 
-    public CertificateAuthenticationToken(String clientCertificate, String clientCertificateChain) {
+    private CertificateAuthenticationToken(String challenge, String codeVerifier) {
         super(null);
         this.principal = null;
-        this.clientCertificate = clientCertificate;
-        this.clientCertificateChain = clientCertificateChain;
+        this.challenge = challenge;
+        this.codeVerifier = codeVerifier;
         super.setAuthenticated(false);
     }
 
-    public CertificateAuthenticationToken(Object principal, Collection<? extends GrantedAuthority> authorities) {
+    private CertificateAuthenticationToken(Object principal, Collection<? extends GrantedAuthority> authorities) {
         super(authorities);
         this.principal = principal;
         super.setAuthenticated(true);
     }
 
-    public static CertificateAuthenticationToken unauthenticated(String clientCertificate, String clientCertificateChain) {
-        return new CertificateAuthenticationToken(clientCertificate, clientCertificateChain);
+    public static CertificateAuthenticationToken unauthenticated(String challenge, String codeVerifier) {
+        return new CertificateAuthenticationToken(challenge, codeVerifier);
     }
 
     public static CertificateAuthenticationToken authenticated(Object principal, Collection<? extends GrantedAuthority> authorities) {
@@ -61,8 +62,21 @@ public class CertificateAuthenticationToken extends AbstractAuthenticationToken 
     }
 
     @Override
-    public Object getCredentials() {
-        return null;
+    @JsonIgnore
+    public String getCredentials() {
+        return challenge;
+    }
+
+    @JsonIgnore
+    public String getCodeVerifier() {
+        return codeVerifier;
+    }
+
+    @Override
+    public void eraseCredentials() {
+        super.eraseCredentials();
+        challenge = null;
+        codeVerifier = null;
     }
 
     @Override
@@ -91,14 +105,10 @@ public class CertificateAuthenticationToken extends AbstractAuthenticationToken 
 
             boolean authenticated = JsonNodeUtils.getAuthenticated(jsonNode);
 
-            String clientCertificate = JsonNodeUtils.findStringValue(jsonNode, "clientCertificate");
-
-            String clientCertificateChain = JsonNodeUtils.findStringValue(jsonNode, "clientCertificateChain");
-
             List<GrantedAuthority> authorities =JsonNodeUtils.getAuthorities(jsonNode, mapper);
 
             CertificateAuthenticationToken token = !authenticated ?
-                    CertificateAuthenticationToken.unauthenticated(clientCertificate,clientCertificateChain)
+                    CertificateAuthenticationToken.unauthenticated(null, null)
                     :
                     CertificateAuthenticationToken.authenticated(principal, authorities);
 

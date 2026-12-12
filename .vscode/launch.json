@@ -1,0 +1,149 @@
+{
+    "configurations": [
+        {
+            "type": "java",
+            "name": "Atlas: Auth Service",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "mainClass": "com.atlas.auth.AuthServiceApplication",
+            "projectName": "com.atlas.auth-auth-service",
+            "preLaunchTask": "Atlas: Build Auth Service",
+            "args": "",
+            "envFile": "${workspaceFolder}/.env"
+        },
+        {
+            "type": "java",
+            "name": "Atlas: User Service",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "mainClass": "com.atlas.user.UserServiceApplication",
+            "projectName": "com.atlas.user-user-service",
+            "preLaunchTask": "Atlas: Build User Service",
+            "args": "",
+            "envFile": "${workspaceFolder}/.env"
+        },
+        {
+            "type": "java",
+            "name": "Atlas: Gateway",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "mainClass": "com.atlas.gateway.GatewayApplication",
+            "projectName": "com.atlas.gateway-gateway",
+            "preLaunchTask": "Atlas: Build Gateway",
+            "args": "",
+            "envFile": "${workspaceFolder}/.env"
+        },
+        {
+            "type": "java",
+            "name": "Atlas: File Service",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "mainClass": "com.atlas.file.FileServiceApplication",
+            "projectName": "com.atlas.file-file-service",
+            "preLaunchTask": "Atlas: Build File Service",
+            "args": "",
+            "envFile": "${workspaceFolder}/.env"
+        },
+        {
+            "type": "java",
+            "name": "Atlas: Notification Service",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "mainClass": "com.atlas.notification.NotificationServiceApplication",
+            "projectName": "com.atlas.notification-notification-service",
+            "preLaunchTask": "Atlas: Build Notification Service",
+            "args": "",
+            "envFile": "${workspaceFolder}/.env"
+        },
+        {
+            "type": "java",
+            "name": "Atlas: Auth Service (Compound)",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "mainClass": "com.atlas.auth.AuthServiceApplication",
+            "projectName": "com.atlas.auth-auth-service",
+            "args": "",
+            "envFile": "${workspaceFolder}/.env",
+            "presentation": {
+                "hidden": true
+            }
+        },
+        {
+            "type": "java",
+            "name": "Atlas: User Service (Compound)",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "mainClass": "com.atlas.user.UserServiceApplication",
+            "projectName": "com.atlas.user-user-service",
+            "args": "",
+            "envFile": "${workspaceFolder}/.env",
+            "presentation": {
+                "hidden": true
+            }
+        },
+        {
+            "type": "java",
+            "name": "Atlas: Gateway (Compound)",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "mainClass": "com.atlas.gateway.GatewayApplication",
+            "projectName": "com.atlas.gateway-gateway",
+            "args": "",
+            "envFile": "${workspaceFolder}/.env",
+            "presentation": {
+                "hidden": true
+            }
+        },
+        {
+            "type": "java",
+            "name": "Atlas: File Service (Compound)",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "mainClass": "com.atlas.file.FileServiceApplication",
+            "projectName": "com.atlas.file-file-service",
+            "args": "",
+            "envFile": "${workspaceFolder}/.env",
+            "presentation": {
+                "hidden": true
+            }
+        },
+        {
+            "type": "java",
+            "name": "Atlas: Notification Service (Compound)",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "mainClass": "com.atlas.notification.NotificationServiceApplication",
+            "projectName": "com.atlas.notification-notification-service",
+            "args": "",
+            "envFile": "${workspaceFolder}/.env",
+            "presentation": {
+                "hidden": true
+            }
+        }
+    ],
+    "compounds": [
+        {
+            "name": "Atlas: All Service",
+            "configurations": [
+                "Atlas: Auth Service (Compound)",
+                "Atlas: User Service (Compound)",
+                "Atlas: Gateway (Compound)",
+                "Atlas: File Service (Compound)",
+                "Atlas: Notification Service (Compound)"
+            ],
+            "preLaunchTask": "Atlas: Build Backend",
+            "stopAll": true
+        },
+        {
+            "name": "Atlas: Backend",
+            "configurations": [
+                "Atlas: Auth Service (Compound)",
+                "Atlas: User Service (Compound)",
+                "Atlas: Gateway (Compound)",
+                "Atlas: Notification Service (Compound)"
+            ],
+            "preLaunchTask": "Atlas: Build Backend",
+            "stopAll": true
+        }
+    ]
+}

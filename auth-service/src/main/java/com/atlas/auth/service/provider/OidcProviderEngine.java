@@ -141,6 +141,14 @@ public class OidcProviderEngine extends AbstractProviderEngine{
             body.add("redirect_uri", redirectUrl);
             body.add("grant_type", "authorization_code");
             body.add("code_verifier", codeVerifier);
+            if (settings.extraParams() != null && settings.extraParams().token() != null) {
+                Map<String, String> tokenParams = settings.extraParams().token();
+                for (String name : List.of("audience", "resource")) {
+                    if (StringUtils.hasText(tokenParams.get(name))) {
+                        body.add(name, tokenParams.get(name));
+                    }
+                }
+            }
             // 获取token
             OidcTokenResponse tokenResponse = getClient(provider).post()
                     .uri(metadata.tokenEndpoint)

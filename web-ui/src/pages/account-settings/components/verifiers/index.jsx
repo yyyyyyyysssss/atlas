@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Dropdown, Button, Space, Flex, theme, Empty } from 'antd';
+import { App, Dropdown, Button, Space, Flex, theme, Empty } from 'antd';
 import { KeyOutlined, MailOutlined, DownOutlined, MobileOutlined, FileProtectOutlined, NodeIndexOutlined } from '@ant-design/icons';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -7,13 +7,15 @@ import UniversalPasswordVerifier from './UniversalPasswordVerifier';
 import UniversalCaptchaVerifier from './UniversalCaptchaVerifier';
 import { sendCaptcha } from '../../../../services/LoginService';
 import { useRequest } from 'ahooks';
-import { verifyCaptcha, verifyGesture, verifyPassword, verifyTotp, verifyWeb3Wallet, verifyWebauthn } from '../../../../services/AccountService';
+import { verifyCaptcha, verifyCertificate, verifyGesture, verifyPassword, verifyTotp, verifyWeb3Wallet, verifyWebauthn } from '../../../../services/AccountService';
 import UniversalPasskeyVerifier from './UniversalPasskeyVerifier';
 import { Fingerprint, Grid3x3, Grip, Wallet } from 'lucide-react';
 import UniversalTotpVerifier from './UniversalTotpVerifier';
 import UniversalGestureVerifier from './UniversalGestureVerifier';
 import UniversalWeb3WalletVerifier from './UniversalWeb3WalletVerifier';
+import UniversalCertificateVerifier from './UniversalCertificateVerifier';
 import { useAccount } from 'wagmi';
+import { useTranslation } from 'react-i18next';
 
 
 const VerifyDropdown = ({
@@ -27,12 +29,17 @@ const VerifyDropdown = ({
     onSuccess
 }) => {
     const { token } = theme.useToken();
+    const { message } = App.useApp();
+    const { t } = useTranslation();
 
-    const { passwordSet, boundEmail, passkeyEnabled, passkeys, totpEnabled, web3Enabled, gestureEnabled } = context || {}
+    const { passwordSet, boundEmail, passkeyEnabled, passkeys, totpEnabled, web3Enabled, gestureEnabled, certificates } = context || {}
 
     const isWebAuthnSupported = window.PublicKeyCredential !== undefined && typeof window.PublicKeyCredential === 'function';
 
     const hasPasskey = isWebAuthnSupported && (passkeyEnabled || (passkeys && passkeys.length > 0))
+
+    const hasCertificate = import.meta.env.VITE_API_CERT_URL?.startsWith('https://')
+        && certificates?.some(({ status }) => ['VALID', 'EXPIRING'].includes(status?.value ?? status))
 
     const { runAsync: sendCaptchaAsync, cancel: cancelSend } = useRequest(sendCaptcha, { manual: true });
 
@@ -59,6 +66,10 @@ const VerifyDropdown = ({
         manual: true
     });
 
+    const { runAsync: verifyCertificateAsync, loading: verifyCertificateLoading, cancel: cancelVerifyCertificate } = useRequest(verifyCertificate, {
+        manual: true,
+    });
+
     // 构建下拉菜单的项
     const availableMethods = []
 
@@ -76,6 +87,31 @@ const VerifyDropdown = ({
                     onSuccess={onSuccess}
                 />
             )
+        });
+    }
+
+    if (hasCertificate) {
+        availableMethods.push({
+            key: 'certificate',
+            label: t('证书认证'),
+            icon: <FileProtectOutlined />,
+            render: () => (
+                <UniversalCertificateVerifier
+                    verifierRef={verifierRef}
+                    label={t('证书认证')}
+                    verifyLoading={verifyCertificateLoading}
+                    onVerifyAction={async () => {
+                        try {
+                            return await verifyCertificateAsync()
+                        } catch (error) {
+                            message.error(t(error.message === 'CERTIFICATE_CONNECTION_FAILED'
+                                ? '无法连接证书验证服务，请检查 HTTPS 连接和客户端证书'
+                                : '证书验证失败，请选择当前账号绑定的有效证书'))
+                        }
+                    }}
+                    onSuccess={onSuccess}
+                />
+            ),
         });
     }
 
@@ -170,7 +206,8 @@ const VerifyDropdown = ({
 
     const [internalMethod, setInternalMethod] = useState(availableMethods[0]?.key);
 
-    const verifyMethod = value || internalMethod
+    const currentMethod = availableMethods.find(m => m.key === (value || internalMethod)) ?? availableMethods[0];
+    const verifyMethod = currentMethod?.key
 
     useEffect(() => {
         return () => {
@@ -181,10 +218,11 @@ const VerifyDropdown = ({
             cancelVerifyTotp()
             cancelVerifyGesture()
             cancelVerifyWeb3Wallet()
+            cancelVerifyCertificate()
         }
     }, [verifyMethod])
 
-    const isComponentLoading = verifyCaptchaLoading || verifyPasswordLoading || verifyWebauthnLoading || verifyTotpLoading || verifyGestureLoading || verifyWeb3WalletLoading;
+    const isComponentLoading = verifyCaptchaLoading || verifyPasswordLoading || verifyWebauthnLoading || verifyTotpLoading || verifyGestureLoading || verifyWeb3WalletLoading || verifyCertificateLoading;
 
     // 🎯 实时将加载状态吐给父组件
     useEffect(() => {
@@ -200,8 +238,6 @@ const VerifyDropdown = ({
             setInternalMethod(key)
         }
     }
-
-    const currentMethod = availableMethods.find(m => m.key === verifyMethod);
 
     if (availableMethods.length === 0) {
         return <Empty

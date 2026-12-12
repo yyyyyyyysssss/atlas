@@ -1,6 +1,6 @@
-import React, { useCallback, useImperativeHandle, useRef, useState } from 'react';
-import { Typography, theme, Flex, App } from 'antd';
-import { FileKey, Key, ShieldCheck } from 'lucide-react';
+import React, { useCallback, useImperativeHandle, useRef } from 'react';
+import { Typography, theme, Flex } from 'antd';
+import { Key } from 'lucide-react';
 import Loading from '../../../../components/loading';
 
 const { Text } = Typography;
@@ -10,20 +10,33 @@ const UniversalCertificateVerifier = ({
     verifyLoading = false,
     verified = false,
     onVerifyAction,
+    onSuccess,
     label = '证书验证'
 }) => {
 
     const { token } = theme.useToken()
 
-    const { message } = App.useApp()
+    const pendingVerification = useRef(false)
 
-    const handleInternalTrigger = useCallback(() => {
-        if (verifyLoading || !onVerifyAction) {
+    const handleInternalTrigger = useCallback(async () => {
+        if (verifyLoading || pendingVerification.current || !onVerifyAction) {
             return;
         }
 
-        return onVerifyAction();
+        pendingVerification.current = true
+        try {
+            return await onVerifyAction()
+        } finally {
+            pendingVerification.current = false
+        }
     }, [verifyLoading, onVerifyAction]);
+
+    const handleClick = async () => {
+        const result = await handleInternalTrigger().catch(() => null)
+        if (result?.verified && result.ticket) {
+            onSuccess?.(result)
+        }
+    }
 
     // 暴露统一验证器接口
     useImperativeHandle(verifierRef, () => ({
@@ -41,7 +54,7 @@ const UniversalCertificateVerifier = ({
     const handleKeyDown = (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            handleInternalTrigger()
+            handleClick()
         }
     }
 
@@ -62,7 +75,9 @@ const UniversalCertificateVerifier = ({
                 align="center"
                 justify="center"
                 vertical
-                onClick={handleInternalTrigger}
+                role="button"
+                aria-disabled={verifyLoading}
+                onClick={handleClick}
                 tabIndex={verifyLoading ? -1 : 0}
                 onMouseEnter={(e) => !verifyLoading && e.currentTarget.focus()}
                 onKeyDown={handleKeyDown}
@@ -86,7 +101,7 @@ const UniversalCertificateVerifier = ({
                         borderRadius: '50%',
                         display: 'flex',
                         marginBottom: 12,
-                        boxShadow: '0 2px 8px rgba(0, 0, 0, 0.04)',
+                        boxShadow: token.boxShadowTertiary,
                         transition: 'all 0.25s',
                         animation: verifyLoading ? 'pulse 1.5s infinite' : 'none'
                     }}

@@ -93,12 +93,12 @@ rate-limit:
           capacity: 1 # 令牌桶容量（或最大访问次数） 在指定周期内同一个 Key 最多允许访问 n 次
           periodInSeconds: 60 # 限流周期 配合 capacity 使用
           version: v1 # 每次改了上面的规则，需要把版本号改掉
-          methods: ["POST"]
+          methods: [ "POST" ]
           keyResolverName: ipKeyResolver
 
 security:
-  issuerUrl: https://atlas.ys0921.sbs:4443
-  uiUrl: https://atlas.ys0921.sbs:4443
+  issuerUrl: https://atlas.ys0921.top:4443
+  uiUrl: https://atlas.ys0921.top:4443
   authorize:
     permit:
       - /api/auth/login/*
@@ -139,7 +139,7 @@ security:
     resourceAuthorizations:
       - pattern: /api/auth/oauth2/v1/userinfo
         scope: profile
-  # 基于请求头的授权
+    # 基于请求头的授权
     requestHeadAuthentications:
       - pattern: /api/user/internal/**
         apikey: 26662f07703c41d2a4994b8b30b101a9

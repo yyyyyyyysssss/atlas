@@ -3,11 +3,9 @@ import { Flex, Typography, ConfigProvider, App, Button } from 'antd';
 import { ShieldAlert, ArrowLeft, KeyRound, Smartphone, Fingerprint, Grid3X3 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useRequest } from 'ahooks';
-import { Navigate, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { mfaLogin } from '../../../../services/LoginService';
-import { useAuth } from '../../../../router/AuthProvider';
-import { useRedirect } from '../../../../hooks/useRedirect';
+import useLoginHandler from '../../../../hooks/useLoginHandler';
 
 // 🔌 引入具体策略核验组件
 import UniversalTotpVerifier from '../../../account-settings/components/verifiers/UniversalTotpVerifier';
@@ -20,9 +18,7 @@ const { Title, Paragraph } = Typography;
 const MfaVerify = ({ ticket, preferredMfaType, availableMfaTypes = [] }) => {
 
     const { t } = useTranslation();
-    const navigate = useNavigate();
-    const { signin } = useAuth();
-    const redirect = useRedirect();
+    const { processLoginSuccess } = useLoginHandler();
 
     // 🔄 当前激活的 MFA 核验类型（支持动态降级切换，如切换到备份码）
     const [activeMfaType, setActiveMfaType] = useState(preferredMfaType || availableMfaTypes[0])
@@ -47,11 +43,6 @@ const MfaVerify = ({ ticket, preferredMfaType, availableMfaTypes = [] }) => {
         });
     };
 
-    const loginSuccess = async (loginResponse) => {
-        await signin()
-        redirect('/')
-    }
-
     const mfaStrategies = useMemo(() => {
 
         const hasBackupCode = availableMfaTypes.includes('BACKUP_CODE')
@@ -64,7 +55,7 @@ const MfaVerify = ({ ticket, preferredMfaType, availableMfaTypes = [] }) => {
                 component: (
                     <UniversalTotpVerifier
                         onVerifyAction={doLogin}
-                        onSuccess={loginSuccess}
+                        onSuccess={processLoginSuccess}
                     />
                 ),
                 // 该策略下的辅助切换按钮
@@ -87,7 +78,7 @@ const MfaVerify = ({ ticket, preferredMfaType, availableMfaTypes = [] }) => {
                     <UniversalBackupCodeVerifier
                         codeLabel={t('安全备份码')}
                         onVerifyAction={doLogin}
-                        onSuccess={loginSuccess}
+                        onSuccess={processLoginSuccess}
                     />
                 ),
                 // 如果初始不是备份码，允许用户切回去
@@ -111,7 +102,7 @@ const MfaVerify = ({ ticket, preferredMfaType, availableMfaTypes = [] }) => {
                     <UniversalGestureVerifier
                         label=''
                         onVerifyAction={doLogin}
-                        onSuccess={loginSuccess}
+                        onSuccess={processLoginSuccess}
                     />
                 ),
                 actionButton: hasBackupCode && (
@@ -134,7 +125,7 @@ const MfaVerify = ({ ticket, preferredMfaType, availableMfaTypes = [] }) => {
             }
         })
         return filteredStrategies
-    }, [availableMfaTypes, preferredMfaType, t])
+    }, [availableMfaTypes, preferredMfaType, processLoginSuccess, t])
 
     // 获取当前处于激活状态的策略元数据，提供兜底保护
     const currentStrategy = mfaStrategies[activeMfaType] || mfaStrategies['TOTP'];

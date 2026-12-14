@@ -1,13 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useRequest } from "ahooks"
-import { Form, Input, Button, Card, Flex, Typography, App, Avatar, Divider, Dropdown, ConfigProvider, QRCode } from 'antd';
+import { Form, Input, Button, Card, Flex, Typography, App, Avatar, Divider, Dropdown, ConfigProvider, QRCode, Spin, theme } from 'antd';
 import { UserOutlined, LockOutlined, MailOutlined, GithubOutlined, GoogleOutlined, KeyOutlined, ScanOutlined, CheckCircleFilled } from '@ant-design/icons';
 import { QrCode, Monitor } from 'lucide-react';
 import { AUTHORIZE_CODE_PKCE_VERIFIER, fetchQrScanUrl, QR_SCAN_PKCE_VERIFIER, qrStatus, qrTicket } from "../../../services/Oauth2Service"
 import { AnimatePresence, motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { generateChallenge, generateVerifier } from '../../../utils/pkce';
-import { useNavigate } from 'react-router-dom';
 import useFullParams from '../../../hooks/useFullParams';
 
 
@@ -15,7 +14,7 @@ const QrLoginCard = ({ loginPanel, setLoginPanel, loginSuccessHandler }) => {
 
     const { t } = useTranslation()
 
-    const navigate = useNavigate()
+    const { token } = theme.useToken()
 
     const { targetUrl } = useFullParams()
 
@@ -36,6 +35,15 @@ const QrLoginCard = ({ loginPanel, setLoginPanel, loginSuccessHandler }) => {
         url: ''
     })
 
+    const confirmed = qrCodeData.status === 'CONFIRMED'
+    const scanned = qrCodeData.status === 'SCANNED'
+
+    useEffect(() => {
+        if (loginPanel === 'qr' && confirmed && qrCodeData.authorizeUrl) {
+            window.location.href = qrCodeData.authorizeUrl
+        }
+    }, [loginPanel, confirmed, qrCodeData.authorizeUrl])
+
     const qrScanUrlRef = useRef(null)
 
     const pollingTimerRef = useRef(null)
@@ -51,26 +59,25 @@ const QrLoginCard = ({ loginPanel, setLoginPanel, loginSuccessHandler }) => {
     // 开始轮询二维码状态
     const startPolling = (sceneId) => {
         stopPolling() // 确保之前的轮询被清除
-        pollingTimerRef.current = setInterval(async () => {
+        const timer = setInterval(async () => {
             try {
                 const statusRes = await qrStatusAsync(sceneId)
+                if (timer !== pollingTimerRef.current) return
                 const currentStatus = statusRes.status
 
-                setQrCodeData(prev => ({ ...prev, status: currentStatus }))
+                setQrCodeData(prev => ({ ...prev, status: currentStatus, authorizeUrl: statusRes.authorizeUrl }))
 
-                if (currentStatus === 'CONFIRMED') {
-                    stopPolling()
-                    const { authorizeUrl } = statusRes
-                    window.location.href = authorizeUrl
-                } else if (currentStatus === 'EXPIRED') {
+                if (currentStatus === 'CONFIRMED' || currentStatus === 'EXPIRED') {
                     stopPolling()
                 }
             } catch (error) {
+                if (timer !== pollingTimerRef.current) return
                 console.error('查询二维码状态失败', error)
                 setQrCodeData(prev => ({ ...prev, status: 'EXPIRED' }))
                 stopPolling()
             }
         }, 2000) // 每 2 秒轮询一次
+        pollingTimerRef.current = timer
     }
 
     const refreshQrCode = async () => {
@@ -174,51 +181,57 @@ const QrLoginCard = ({ loginPanel, setLoginPanel, loginSuccessHandler }) => {
                 <Typography.Title level={3} style={{ margin: '0 0 8px 0', fontWeight: 600, color: '#111827' }}>
                     {t('扫码安全登录')}
                 </Typography.Title>
-                <Typography.Text style={{ fontSize: 14, color: '#6b7280', marginBottom: 32 }}>
+                <Typography.Text style={{ fontSize: 14, color: '#6b7280', marginBottom: 32, visibility: scanned || confirmed ? 'hidden' : 'visible' }}>
                     {t('请使用 Atlas 移动端扫描二维码')}
                 </Typography.Text>
 
                 <div style={{ position: 'relative', width: 200, height: 200, marginBottom: 32 }}>
-                    <QRCode
-                        onClick={refreshQrCode}
-                        value={qrCodeData.url || 'https://atlas.ys0921.sbs'}
-                        status={
-                            qrTicketLoading || getQrScanUrlLoading ? 'loading' :
-                                (qrCodeData.status === 'EXPIRED' || !qrCodeData.url ? 'expired' : 'active')
-                        }
-                        onRefresh={refreshQrCode}
-                        icon="/logo128_eclipse.svg"
-                        size={200}
-                        bordered={false}
-                        color={qrCodeData.status === 'SCANNED' ? "rgba(17, 24, 39, 0.2)" : "#111827"} // 扫描后变灰
-                        bgColor="#ffffff"
-                    />
+                    {!confirmed && (
+                        <QRCode
+                            onClick={refreshQrCode}
+                            value={qrCodeData.url || 'https://atlas.ys0921.sbs'}
+                            status={
+                                qrTicketLoading || getQrScanUrlLoading ? 'loading' :
+                                    (qrCodeData.status === 'EXPIRED' || !qrCodeData.url ? 'expired' : 'active')
+                            }
+                            onRefresh={refreshQrCode}
+                            icon="/logo128_eclipse.svg"
+                            size={200}
+                            bordered={false}
+                            color={scanned ? "rgba(17, 24, 39, 0.2)" : "#111827"}
+                            bgColor="#ffffff"
+                        />
+                    )}
 
-                    {/* 扫码成功后的半透明覆盖层 */}
                     <AnimatePresence>
-                        {qrCodeData.status === 'SCANNED' && (
+                        {(scanned || confirmed) && (
                             <motion.div
-                                initial={{ opacity: 0, scale: 0.9 }}
+                                role="status"
+                                initial={confirmed ? false : { opacity: 0, scale: 0.9 }}
                                 animate={{ opacity: 1, scale: 1 }}
                                 exit={{ opacity: 0 }}
                                 style={{
                                     position: 'absolute',
-                                    top: 0, left: 0, right: 0, bottom: 0,
+                                    inset: 0,
                                     display: 'flex',
                                     flexDirection: 'column',
                                     alignItems: 'center',
                                     justifyContent: 'center',
-                                    background: 'rgba(255, 255, 255, 0.85)',
+                                    background: confirmed ? token.colorBgContainer : 'rgba(255, 255, 255, 0.85)',
                                     backdropFilter: 'blur(2px)',
                                     zIndex: 2
                                 }}
                             >
-                                <CheckCircleFilled style={{ fontSize: 32, color: '#10b981', marginBottom: 12 }} />
-                                <Typography.Text strong style={{ fontSize: 16, color: '#111827' }}>
-                                    扫描成功
+                                {confirmed ? (
+                                    <Spin size="large" style={{ marginBottom: 12 }} />
+                                ) : (
+                                    <CheckCircleFilled style={{ fontSize: 32, color: token.colorSuccess, marginBottom: 12 }} />
+                                )}
+                                <Typography.Text strong style={{ fontSize: 16 }}>
+                                    {confirmed ? t('登录已确认') : t('扫描成功')}
                                 </Typography.Text>
                                 <Typography.Text type="secondary" style={{ fontSize: 13, marginTop: 4 }}>
-                                    请在手机上点击确认
+                                    {confirmed ? t('正在跳转，请稍候') : t('请在手机上点击确认')}
                                 </Typography.Text>
                             </motion.div>
                         )}

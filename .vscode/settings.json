@@ -16,5 +16,6 @@
     },
     "[yaml]": {
         "editor.tabSize": 2
-    }
+    },
+    "java.configuration.updateBuildConfiguration": "interactive"
 }

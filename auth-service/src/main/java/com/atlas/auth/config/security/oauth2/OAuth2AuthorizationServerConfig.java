@@ -1,7 +1,6 @@
 package com.atlas.auth.config.security.oauth2;
 
 
-import com.atlas.auth.config.security.oauth2.provider.OAuth2QrAuthorizationCodeRequestAuthenticationProvider;
 import com.atlas.auth.service.ApplicationClientService;
 import com.atlas.auth.service.OAuth2ClientSecretService;
 import com.atlas.auth.service.QrAuthService;
@@ -125,10 +124,8 @@ public class OAuth2AuthorizationServerConfig {
                                     authorizationEndpoint.errorResponseHandler(
                                             new OAuth2RedirectAuthenticationFailureHandler(securityProperties.getUiUrl())
                                     );
-                                    // 兼容扫码登录
-                                    authorizationEndpoint.authenticationProviders(p -> {
-                                        p.addFirst(oAuth2QrAuthorizationCodeRequestAuthenticationProvider());
-                                    });
+                                    authorizationEndpoint.authorizationRequestConverter(
+                                            new QrAuthorizationRequestConverter(qrAuthService, userService));
                                 })
                                 .tokenEndpoint(tokenEndpoint -> {
                                     tokenEndpoint.accessTokenResponseHandler(new OAuth2TokenResponseAuthenticationSuccessHandler());
@@ -262,12 +259,6 @@ public class OAuth2AuthorizationServerConfig {
     @Bean
     public JwtDecoder jwtDecoder(JWKSource<SecurityContext> jwkSource) {
         return OAuth2AuthorizationServerConfiguration.jwtDecoder(jwkSource);
-    }
-
-    @Bean
-    public OAuth2QrAuthorizationCodeRequestAuthenticationProvider oAuth2QrAuthorizationCodeRequestAuthenticationProvider(){
-
-        return new OAuth2QrAuthorizationCodeRequestAuthenticationProvider(qrAuthService, userService);
     }
 
 }

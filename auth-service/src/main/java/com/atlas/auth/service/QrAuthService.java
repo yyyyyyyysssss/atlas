@@ -15,6 +15,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationToken;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.settings.ClientSettings;
@@ -25,7 +26,9 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 @Service
@@ -194,17 +197,26 @@ public class QrAuthService {
      * @return 绑定并确认登录的用户ID
      * @throws OAuth2AuthenticationException 当二维码未确认、过期或不存在时抛出
      */
-    public Long verifyAndConsumeScene(String sceneId) {
+    public Long verifyAndConsumeScene(String sceneId, OAuth2AuthorizationCodeRequestAuthenticationToken request) {
         String redisKey = QR_SCENE_KEY + sceneId;
         Map<String, Object> context = redisHelper.getHashAll(redisKey);
-        if (CollectionUtils.isEmpty(context) || !CONFIRMED.equals(context.get("status"))) {
-            throw new OAuth2AuthenticationException("invalid_request: 二维码无效或未确认");
+        Map<String, Object> parameters = request.getAdditionalParameters();
+        if (CollectionUtils.isEmpty(context) || !CONFIRMED.equals(context.get("status"))
+                || !Objects.equals(context.get("clientId"), request.getClientId())
+                || !Objects.equals(context.get("redirectUri"), request.getRedirectUri())
+                || !Objects.equals(context.get("state"), request.getState())
+                || !request.getScopes().equals(Set.copyOf(List.of(context.get("scope").toString().split(" "))))
+                || !Objects.equals(context.get("code_challenge"), parameters.get("code_challenge"))
+                || !Objects.equals(context.get("code_challenge_method"), parameters.get("code_challenge_method"))
+                || !"none".equals(parameters.get("prompt"))) {
+            throw new OAuth2AuthenticationException("invalid_scene_id");
         }
-        Long userId = Long.valueOf(context.get("userId").toString());
 
-        redisHelper.delete(redisKey);
-
-        return userId;
+        // 并发请求即使读到同一份已确认数据，也只有成功删除凭证的请求可以继续。
+        if (!Boolean.TRUE.equals(redisHelper.delete(redisKey))) {
+            throw new OAuth2AuthenticationException("invalid_scene_id");
+        }
+        return Long.valueOf(context.get("userId").toString());
     }
 
 }

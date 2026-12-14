@@ -1,0 +1,78 @@
+---
+title: Atlas 作为 SAML 2.0 IdP
+sidebar_position: 1
+---
+
+业务应用是服务提供者（SP）。Atlas 接收 SP 的 AuthnRequest，认证用户并向注册的 ACS 返回签名响应。若要用上游企业账号登录 Atlas，阅读 [Atlas 作为 SP](/docs/saml2/client)。
+
+## 1. 交换元数据
+
+| Atlas 提供给 SP | 示例 |
+| --- | --- |
+| IdP Entity ID | `https://login.example.com/api/auth/saml2/idp` |
+| IdP 元数据 | `GET /saml2/idp/metadata` |
+| SingleSignOnService | `AUTH/saml2/idp/sso` |
+| 验签材料 | IdP 元数据中的签名公钥证书 |
+
+```bash
+curl -fsS "$AUTH/saml2/idp/metadata" -o atlas-idp.xml
+```
+
+检查 XML 中的 `entityID`、SSO 的 `Location` 和绑定方式。它们由 `security.saml2.idp` 及公开地址决定。将元数据导入 SP，或分别配置受信任的 Entity ID、SSO URL 和签名证书。通过独立渠道核对证书指纹和有效期。IdP 端使用 `security.saml2.idp.signing` 的 PKCS#12 文件、密码和 alias，私钥只保留在 IdP。
+
+## 2. 在 Atlas 登记业务 SP
+
+在应用的 SAML2 客户端配置中保存下列字段，管理端点为 `POST /{projectCode}/{applicationId}/saml2/save`。
+
+```json
+{
+  "clientName": "采购门户",
+  "entityId": "https://app.example.com/saml/sp",
+  "acsUrl": "https://app.example.com/saml/acs",
+  "requireSignedAuthnRequest": true,
+  "verificationCertificate": "<SP 签名公钥证书 PEM>",
+  "signResponse": true,
+  "signAssertion": true,
+  "attributeMappings": {"preferred_username": "login", "email": "mail"}
+}
+```
+
+- `entityId` 对应请求中的 Issuer 和响应中的 Audience。`acsUrl` 是接收断言的浏览器端点，必须明确登记完整 URL。
+- `verificationCertificate` 用于验证 **SP 发出的请求**。要求请求签名时必须提供，填入证书也会启用请求签名校验。使用 SP 元数据中的签名证书，避免误填 TLS 证书。
+- `signResponse`、`signAssertion` 分别控制整个响应和内部断言的签名。创建时默认都开启。先确认 SP 支持所选组合和 SHA-256 签名，再切换生产流量。
+- 映射方向为 Atlas 字段 → SP 属性名。上例让 SP 读取 `login`、`mail`。其他常用源字段为 `sub`、`name`、`picture`、`email_verified`、`phone_number`、`phone_number_verified`。空值不输出。NameID 使用本地用户 ID 文本。
+
+## 3. 发起 SP 登录
+
+推荐由 SAML 库生成唯一请求 ID、当前 UTC 时间和签名。下例只说明签名前的核心字段。将示例时间换成当前时间。
+
+```xml
+<samlp:AuthnRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"
+ xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"
+ ID="_uniqueRequestId" Version="2.0" IssueInstant="2026-01-01T00:00:00Z"
+ Destination="https://login.example.com/api/auth/saml2/idp/sso"
+ AssertionConsumerServiceURL="https://app.example.com/saml/acs"
+ ProtocolBinding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST">
+  <saml:Issuer>https://app.example.com/saml/sp</saml:Issuer>
+</samlp:AuthnRequest>
+```
+
+1. SP 记录请求 ID 和受限的 RelayState。Redirect 请求将原始 DEFLATE、Base64、URL 编码后的 `SAMLRequest` 放入查询串，按绑定规范生成 `SigAlg` 和 `Signature`。POST 请求通过表单提交 Base64 XML，签名位于 XML 内。
+2. Atlas 校验版本、Issuer、Destination、ACS、时间和请求签名。请求最多早于服务器 5 分钟，未来偏差最多 60 秒。当前不接受用 `AssertionConsumerServiceIndex` 替代完整 ACS。
+3. 未认证用户进入登录和必要的 MFA。Atlas UI 在 `/saml2/idp/sso` 恢复原请求。成功后根据响应绑定，以 POST 表单或 Redirect 将 `SAMLResponse` 和可选 `RelayState` 交回业务 ACS。
+4. SP 使用预先信任的 IdP 证书验签，校验状态、Issuer、InResponseTo、Destination、Recipient、Audience、时间窗口和断言重放。只消费已校验的断言。按 NameID 查找用户后创建自己的会话。
+
+## 4. 权限和时效
+
+响应有效窗口约 5 分钟。`AuthnStatement.AuthnInstant` 表示原始会话的认证时间，可能早于这次响应的 `IssueInstant`。`AuthnContextClassRef` 有认证记录时为 `urn:atlas:acr:low`、`urn:atlas:acr:medium` 或 `urn:atlas:acr:high`，缺少记录时回退到 `unspecified`。外部 SP 需配置自身认可的等级映射。
+
+当前 IdP 已读取 `ForceAuthn`，不能依赖它保证强制重新登录。对要求即时验证的业务，额外评估 AuthnInstant 与认证方式。本文覆盖 SP 发起的浏览器 SSO，应用退出时需清除自己的会话，不应假设存在全局单点退出。
+
+## 故障定位
+
+| 现象 | 首先核对 |
+| --- | --- |
+| 未注册的 SP 或 ACS | Entity ID 与登记值是否逐字相同，是否误填 IdP 的 URL，代理是否改写路径 |
+| Redirect 签名异常 | 是否出现重复参数、二次编码，RelayState 与签名参数是否被代理重排 |
+| POST 到 ACS 后失败 | ACS 绑定、目标受众、签名证书、请求关联和两端 UTC 时钟 |
+| 返回缺少邮箱 | 检查本地资料是否存在、字段映射方向和 SP 读取的属性名 |

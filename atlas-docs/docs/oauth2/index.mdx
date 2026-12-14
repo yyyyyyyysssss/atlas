@@ -1,13 +1,57 @@
 ---
+title: Atlas 作为 OAuth 授权服务器
 sidebar_position: 1
-title: 概述
 ---
 
-# OAuth2 认证接口文档
+业务应用向 Atlas 注册客户端，用户在 Atlas 完成认证。应用凭授权码换取访问令牌，再以令牌访问允许的资源。若目标是识别登录用户，应同时申请 `openid` 并验证 [OIDC ID Token](/docs/oauth2/oidc)。
 
-Atlas 系统基于 OAuth2 与 OIDC 标准协议构建，提供企业级的统一身份认证与权限授权能力。
+## 先选授权流程
 
-- [授权码模式](/docs/oauth2/authorization-code)
-- [设备码模式](/docs/oauth2/device-code)
-- [扫码登录](/docs/oauth2/qr-code-login)
-- [OIDC 认证](/docs/oauth2/oidc)
+| 使用场景 | 授权方式 | 需要保管的值 |
+| --- | --- | --- |
+| 有浏览器及后端的 Web 应用 | [授权码 + PKCE](/docs/oauth2/authorization-code) | 后端保管密钥，登录事务保存 state、verifier 和 nonce |
+| 电视、终端等输入受限设备 | [设备码](/docs/oauth2/device-code) | 设备本地短期保存 device_code |
+| Atlas 登录页由另一设备确认 | [扫码登录](/docs/oauth2/qr-code-login) | 发起端保存 state、verifier，扫码端使用自己的会话 |
+| Atlas 要使用外部 OAuth 身份源 | [Atlas 作为客户端](/docs/oauth2/client) | 上游客户端配置由 Atlas 管理 |
+
+当前控制台注册逻辑提供授权码、刷新令牌和可选设备码。不要根据 Spring 框架支持的全部类型推断已开放密码、隐式、客户端凭据等授权方式。
+
+## 注册客户端
+
+在项目的应用下选择 OAuth2 客户端。也可按[接入指南](/docs/start)约定使用管理会话提交以下配置。
+
+```bash
+curl -fsS -b "$COOKIE_FILE" -H 'Content-Type: application/json' \
+  "$AUTH/$PROJECT/$APP_ID/oauth2/save" -d '{
+    "clientName": "采购门户",
+    "redirectUri": ["https://app.example.com/callback"],
+    "scopes": ["openid", "profile", "email"],
+    "allowDeviceFlow": false,
+    "description": "采购门户生产环境"
+  }'
+```
+
+`clientName`、`redirectUri` 和 `scopes` 必填。每个回调单独注册，避免通配符及片段。`allowDeviceFlow` 仅为使用设备码的应用开启。`jwksUri` 为可选客户端公钥地址，不能代替 Atlas 的签名公钥地址。保存响应中的客户端记录 ID 用于管理，`clientId` 用于协议请求，`clientSecret` 仅交给受信任的后端。
+
+创建流程要求 PKCE，允许 `client_secret_basic` 和 `client_secret_post`。单次请求只选一种。示例用 HTTP Basic。生产密钥从密钥存储注入，不要把客户端密钥放入 SPA、移动端安装包或终端脚本。纯浏览器应用可由自己的后端代理换码。
+
+## 端点与默认期限
+
+以下路径均相对于 `AUTH`。以当前客户端配置、发现文档及返回的 `expires_in` 为准。
+
+| 请求 | 用途 | 当前新建客户端默认值 |
+| --- | --- | --- |
+| `GET /oauth2/authorize` | 浏览器授权 | 授权码 5 分钟，一次性 |
+| `POST /oauth2/token` | 表单换码、刷新、设备轮询 | 访问令牌 1 天，刷新令牌 7 天 |
+| `POST /oauth2/device_authorization` | 申请设备码 | 5 分钟 |
+| `GET /oauth2/jwks` | 读取公钥 | 按 kid 查找并处理轮换 |
+| `POST /oauth2/introspect` | 客户端查询令牌状态 | 查看 `active` |
+| `POST /oauth2/revoke` | 客户端撤销令牌 | 用原客户端认证，提交 `token` |
+
+## 轮换客户端密钥
+
+1. 通过 `POST /{projectCode}/{applicationId}/oauth2/{id}/secret` 新增密钥。当前最多允许两把有效密钥。
+2. 将新密钥部署到应用服务端。用新的授权事务完成一次换码和资源请求。
+3. 确认所有实例切换完成后，通过 `DELETE /{projectCode}/{applicationId}/oauth2/{id}/secret/{clientSecretId}` 删除旧密钥。系统会保留至少一把有效密钥。
+
+客户端不可用时先检查项目是否归档、应用关联和密钥有效期。删除客户端会清理相关授权记录，不能用来替代密钥轮换。

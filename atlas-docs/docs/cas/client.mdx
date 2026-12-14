@@ -1,0 +1,48 @@
+---
+title: Atlas 作为 CAS Client
+sidebar_position: 2
+---
+
+Atlas 作为业务服务接入上游 CAS。上游登记 Atlas UI 回调地址，Atlas 后端负责验票。首次配置前确认[身份源标识及启用状态](/docs/providers)。
+
+## 配置
+
+以下为 `CAS` 协议配置示例，假设上游为另一套 Atlas，身份源标识为 `atlas`。上游若采用其他 CAS 部署，替换为其实际路径。
+
+```json
+{
+  "loginUrl": "https://sso.example.com/api/auth/cas/login",
+  "serviceValidateUrl": "https://sso.example.com/api/auth/cas/p3/serviceValidate",
+  "serviceUrl": "https://login.example.com/cas/callback/atlas",
+  "proxyUrl": "https://sso.example.com/api/auth/cas/proxy",
+  "proxyValidateUrl": "https://sso.example.com/api/auth/cas/p3/proxyValidate",
+  "mappings": {
+    "sub": "user",
+    "email": "mail",
+    "emailVerified": "email_verified",
+    "fullName": "name",
+    "avatar": "picture"
+  }
+}
+```
+
+`loginUrl`、`serviceValidateUrl`、`serviceUrl` 为核心必填项。`serviceUrl` 填完整 URL，不能只填相对路径。使用 CAS 3 验票才能获取扩展属性。Atlas 直接读取 `cas:user` 作为主体，`mappings.sub` 不覆盖这一行为。需要邮箱时确保上游输出的属性名与本地 `mappings.email` 一致。
+
+## 登录和回调
+
+1. 请求 `GET /thirdParty/authorizeUrl/atlas?protocol=CAS`。浏览器打开返回的授权地址，检查其中 `service` 解码后与上游注册值一致。
+2. 上游登录成功后跳到 `UI/cas/callback/atlas?ticket=ST-…`。前端把 ticket 传给 `GET /thirdParty/CAS/callback/atlas/ticket`。
+3. Atlas 使用固定的 `serviceUrl` 和 ST 调用上游验票地址。上游返回的身份资料参与账号关联。按 `callbackStatus`、`tokenResponse.status` 处理本地登录。
+4. 默认普通登录验证 ST，不主动申请 PGT。仅当做独立代理集成时才需要上游代理端点和 `security.cas.pgt-url`。Atlas 的 PGT 回调是 `GET /thirdParty/cas/callback/pgt?pgtId=…&pgtIou=…`，回调地址应登记在上游白名单。
+
+## 本机双角色联调
+
+将上例中的 `https://sso.example.com/api/auth` 换成本机 `AUTH`，`serviceUrl` 改为本机 `UI/cas/callback/atlas`。按 [CAS 服务端指南](/docs/cas)注册相同的 service，并配置 `email → mail`。确认 Atlas 后端到网关可以建立连接。通过浏览器进行登录，回调成功后检查 `/me` 和实际关联的账号。
+
+| 现象 | 处理 |
+| --- | --- |
+| Service 不可用 | 比对登记、登录、验票三个地址，有无尾斜杠、不同端口、重复编码或动态参数 |
+| 验票失败 | 检查 ticket 前缀、是否过期、是否被提前验证，是否误用 proxyValidate |
+| 只有用户 ID | 检查是否调用了 CAS 2 端点，确认 CAS 3 的属性映射 |
+| 仍要求 MFA | 当前通用 CAS 客户端对上游返回的等级不自动授信，按本地策略决定 |
+| 回调后使用了错误账号 | 核对身份源标识、cas:user 及邮箱映射，复查首次绑定记录 |

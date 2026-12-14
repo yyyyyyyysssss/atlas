@@ -1,0 +1,76 @@
+---
+title: Atlas 作为 SAML 2.0 SP
+sidebar_position: 2
+---
+
+Atlas 登录页发起 AuthnRequest，上游 IdP 完成认证。Atlas 后端 ACS 验证响应后生成一次性票据，UI 用它换取本地登录结果。
+
+## 地址对照
+
+以身份源标识 `atlas` 为例。在[身份源管理](/docs/providers)选择 `SAML2`。以下地址取自不同服务，部署时分别核对。
+
+| 地址 | 在哪里配置 |
+| --- | --- |
+| `https://login.example.com/saml/sp` | SP Entity ID，自定义稳定标识，同时作为上游 SP 的 Entity ID |
+| `AUTH/saml2/authenticate/atlas` | 浏览器开始登录的地址，对应 `security.saml2.sp.authenticate-url` |
+| `AUTH/saml2/sso/atlas` | 上游登记的 ACS。最后一段就是 registrationId |
+| `UI/saml2/callback/atlas` | Atlas UI 接收短期票据，不能作为上游 ACS |
+| `AUTH/thirdParty/SAML2/callback/atlas/ticket` | UI 将票据交给认证服务的地址 |
+
+## 方式一 · 导入 IdP 元数据
+
+```json
+{
+  "clientName": "企业登录",
+  "entityId": "https://login.example.com/saml/sp",
+  "metadataUrl": "https://idp.example.com/saml/metadata",
+  "acs": {"location": "/saml2/sso/atlas", "binding": "POST"},
+  "authnRequestsSigned": true,
+  "mappings": {"email": "mail", "emailVerified": "email_verified", "fullName": "name", "avatar": "picture"}
+}
+```
+
+非空 `metadataUrl` 优先于手工 IdP 配置。管理接口要求新增元数据地址为 HTTPS。服务端必须能访问该地址。Atlas 从元数据读取 IdP 标识、SSO 服务和验签证书，使用本地配置覆盖 SP Entity ID、ACS 和请求签名设置。`acs.location` 与 `security.issuer-url` 拼接，因此只填写路径。
+
+## 方式二 · 手工登记
+
+清空 `metadataUrl`，保留上一节的 SP 侧字段并加入以下 `assertingparty`。请按示例大小写填写。
+
+```json
+{
+  "assertingparty": {
+    "entityId": "https://idp.example.com/saml",
+    "singlesignon": {
+      "url": "https://idp.example.com/saml/sso",
+      "binding": "REDIRECT",
+      "signRequest": true
+    },
+    "verification": {
+      "credentials": [
+        {"certificateLocation": "text:<IdP 公钥证书 DER 的 Base64>"}
+      ]
+    }
+  }
+}
+```
+
+新增证书引用使用 `text:` 前缀，后接纯 Base64，不含 PEM 首尾行。可用 `openssl x509 -in idp.pem -outform DER | openssl base64 -A` 转换。`security.saml2.sp.signing` 指向 SP 自己的 PKCS#12 凭据。启用请求签名后，将对应的 SP 公钥证书登记到 IdP。验签公钥轮换后检查注册缓存，当前注册信息最长缓存一小时。
+
+`mappings` 从本地资料字段指向上游属性名，值为多值时取首个。省略 `sub` 时用 NameID。若显式映射 `sub`，必须保证该属性稳定且存在。IdP 端把 `email` 改名为 `mail` 后，这里应配置 `"email": "mail"`。
+
+## 用同一个 Atlas 验收
+
+1. 按 [IdP 指南](/docs/saml2)注册一个 SP，Entity ID 填本页示例值，ACS 填完整的 `AUTH/saml2/sso/atlas`。交换双方的公钥证书。
+2. 让 SP 的 `metadataUrl` 指向本机公开的 `AUTH/saml2/idp/metadata`，也可以手工填写本机 IdP 的 Entity ID 和证书。不要混用 SP 和 IdP 的 Entity ID。
+3. 在新的浏览器会话请求 `GET /thirdParty/authorizeUrl/atlas?protocol=SAML2`，打开返回地址。到达 IdP 登录页后用本地账号登录并完成 MFA，避免再次点击同一 SAML 入口造成循环。
+4. 观察 ACS 成功后是否跳到 `UI/saml2/callback/atlas?ticket=…`。内部票据有效期 5 分钟，消费一次。登录结果可能为 `SUCCESS` 或 `MFA_REQUIRED`。
+5. 确认 `/me` 为预期账号。若第二次要求 MFA，逐项核对下表。再用其他身份源、已过期的票据和更换 registrationId 的回调做反向验收。
+
+| 继承条件 | 不满足时的行为 |
+| --- | --- |
+| Spring 完成签名和断言验证 | 无效响应直接失败 |
+| 签发方与本机 IdP 一致，注册的验签证书均匹配本机证书 | 外部或混合证书配置按普通联邦登录处理 |
+| 只有一个断言和一条认证语句，NameID 与匹配到的本地用户一致 | 缺少可信证明时继续本地策略 |
+| 原始等级足够且 [认证时效](/docs/authentication/mfa)有效 | 需要 MFA 的账号继续验证 |
+
+即使 SP 和 IdP 在同一个浏览器中，也不会仅因共享 Cookie 而继承认证等级。

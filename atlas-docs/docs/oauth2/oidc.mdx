@@ -1,278 +1,75 @@
 ---
+title: Atlas 作为 OIDC 提供方
 sidebar_position: 4
-title: OIDC 认证
 ---
 
-# OIDC 认证 (OpenID Connect)
+OIDC 在授权码流程上增加可验证的身份信息。Atlas 是 OpenID Provider（OP），使用登录结果的应用是 Relying Party（RP）。如果 Atlas 接入其他 OP，请转到 [Atlas 作为 RP](/docs/oauth2/oidc-client)。
 
-OpenID Connect（OIDC）是基于 OAuth2 扩展的身份认证协议。在 OAuth2 授权能力基础上提供用户身份认证能力。
+## 1. 注册与发现
 
-```mermaid
-sequenceDiagram
-    participant User as 用户
-    participant Client as 客户端应用
-    participant Atlas as Atlas OIDC Provider
-
-    User->>Client: 访问客户端应用
-
-    Client->>Atlas: 获取 OIDC 配置信息<br/>GET /.well-known/openid-configuration
-
-    Atlas-->>Client: 返回 OIDC Provider 元数据<br/>authorization_endpoint / token_endpoint / jwks_uri
-
-    Client->>Atlas: 发起 OIDC 授权请求<br/>GET /api/auth/oauth2/authorize<br/>scope=openid profile
-
-    Atlas->>User: 用户登录 / 授权确认
-
-    User->>Atlas: 完成身份认证并同意授权
-
-    Atlas-->>Client: redirect_uri 回调<br/>code + state + code_verifier
-
-    Client->>Atlas: 使用 code 换取 Token<br/>POST /api/auth/oauth2/token
-
-    Atlas-->>Client: 返回 access_token + id_token
-
-    Client->>Atlas: 获取 JWKS 公钥<br/>GET /api/auth/oauth2/jwks
-
-    Atlas-->>Client: 返回公钥集合
-
-    Client->>Client: 验证 id_token<br/>签名 / iss / aud / exp
-
-    Client->>Atlas: 获取用户信息(可选)<br/>GET /api/auth/oauth2/userinfo
-
-    Atlas-->>Client: 返回用户信息
-```
-
-通过 OIDC：
-
-- 客户端可以完成用户身份认证。
-- 客户端可以获取用户身份信息。
-- 客户端可以通过 ID Token 验证用户身份。
-
-Atlas 支持基于以下标准能力：
-
-- OpenID Connect Discovery
-- ID Token（JWT）
-- JWKS 公钥验证
-- UserInfo Endpoint
-
----
-
-
-## 1. OIDC 服务发现
-
-OIDC 客户端无需手动配置授权地址、Token 地址、公钥地址等信息。
-
-客户端只需要访问 Atlas 提供的 Discovery Endpoint：
-
-```
-GET /api/auth/.well-known/openid-configuration
-```
-
-Atlas 返回 OIDC Provider 元数据。
-
-客户端可以根据返回内容自动获取：
-
-- OAuth2 Authorization Endpoint
-- Token Endpoint
-- UserInfo Endpoint
-- JWKS Endpoint
-- 支持的 Scope
-- 支持的 Response Type
-- 支持的加密算法
-
-
----
-
-## 2. 获取 OIDC 配置信息
-
-### 2.1 接口请求信息
-
-- **请求地址**: `/api/auth/.well-known/openid-configuration`
-- **请求方式**: `GET`
-- **接口说明**: 获取 Atlas OIDC Provider 配置信息。
-
----
-
-### 2.2 调用示例
+按[客户端注册](/docs/oauth2)配置业务回调和 `openid`。把 Atlas 网关公开地址设置为可信发行方，包含 `/api/auth` 前缀。由应用后端获取发现文档。
 
 ```bash
-curl --location 'https://atlas.ys0921.sbs:4443/api/auth/.well-known/openid-configuration'
+curl -fsS "$AUTH/.well-known/openid-configuration"
+curl -fsS "$AUTH/oauth2/jwks"
 ```
 
----
+| 发现字段 | 使用方式 |
+| --- | --- |
+| `issuer` | 与预设的 `AUTH` 和 ID Token 的 `iss` 逐字比较 |
+| `authorization_endpoint`、`token_endpoint` | 浏览器发起授权、应用后端换码 |
+| `jwks_uri` | 获取验证签名的公开密钥。仅使用可信发现文档给出的地址 |
+| `userinfo_endpoint` | 用访问令牌读取主体资料 |
+| `scopes_supported`、`id_token_signing_alg_values_supported` | 与应用的允许范围和算法策略取交集 |
 
-### 2.3 响应说明
+如果返回内部主机或少了网关前缀，先检查 `security.issuer-url` 与代理配置。不要靠忽略 issuer 差异继续登录。
 
-响应示例
+## 2. 发起身份认证
+
+使用[完整授权码示例](/docs/oauth2/authorization-code)。本次请求至少包含 `response_type=code`、`scope=openid`、`client_id`、`redirect_uri`、`state`、随机 `nonce` 和 S256 PKCE 参数。分别保存 state、nonce 和 verifier。回调先校验 state，然后换码，从响应中取出 `id_token`。
+
+| 数据 | 用途 | 不可替代 |
+| --- | --- | --- |
+| 授权码 | 一次性换取令牌 | 本地登录会话 |
+| ID Token | 通过验证后向指定 RP 证明身份 | API 访问令牌 |
+| Access Token | 访问允许的资源 | 已完成 MFA 的证据 |
+| Refresh Token | 向 Token 端点换取新令牌 | 用户最近一次主动验证 |
+
+## 3. 验证 ID Token
+
+使用维护中的 OIDC 客户端库并遵守 [OIDC Core 的验证规则](https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation)。以下顺序也适合作为代码审查清单。
+
+1. 从预先信任的 issuer 发现 JWKS，按 `kid` 选公钥。限制签名算法，拒绝无签名或无法验证的令牌。找不到新 kid 时刷新缓存一次，仍失败则拒绝。
+2. 检查 `iss`、`aud`、有效期 `exp` 和签发时间 `iat`。多受众时按协议检查 `azp`。请求发送了 nonce 时必须与本次保存值一致。
+3. 检查 `sub` 非空。以发行方与主体组成稳定账号键。按应用要求评估 `auth_time` 和 `acr`。成功后关闭登录事务，建立应用自己的会话。
+4. 如读取 UserInfo，要求其 `sub` 与 ID Token 相同。出现不一致时中止登录并排查令牌串用。
+
+## 4. 获取用户资料
+
+```bash
+curl -fsS -H "Authorization: token $ACCESS_TOKEN" "$AUTH/userinfo"
+```
 
 ```json
 {
-    "issuer": "https://atlas.ys0921.sbs:4443/api/auth",
-    "authorization_endpoint": "https://atlas.ys0921.sbs:4443/api/auth/oauth2/authorize",
-    "device_authorization_endpoint": "https://atlas.ys0921.sbs:4443/api/auth/oauth2/device_authorization",
-    "token_endpoint": "https://atlas.ys0921.sbs:4443/api/auth/oauth2/token",
-    "token_endpoint_auth_methods_supported": [
-        "client_secret_basic",
-        "client_secret_post",
-        "client_secret_jwt",
-        "private_key_jwt",
-        "tls_client_auth",
-        "self_signed_tls_client_auth"
-    ],
-    "jwks_uri": "https://atlas.ys0921.sbs:4443/api/auth/oauth2/jwks",
-    "userinfo_endpoint": "https://atlas.ys0921.sbs:4443/api/auth/userinfo",
-    "response_types_supported": [
-        "code"
-    ],
-    "grant_types_supported": [
-        "authorization_code",
-        "client_credentials",
-        "refresh_token",
-        "urn:ietf:params:oauth:grant-type:device_code",
-        "urn:ietf:params:oauth:grant-type:token-exchange"
-    ],
-    "code_challenge_methods_supported": [
-        "S256"
-    ],
-    "id_token_signing_alg_values_supported": [
-        "RS256"
-    ],
-    "scopes_supported": [
-        "openid",
-        "profile",
-        "email",
-        "phone"
-    ]
+  "sub": "10001",
+  "preferred_username": "demo",
+  "name": "示例用户",
+  "email": "demo@example.com",
+  "email_verified": true
 }
 ```
 
-字段说明：
+标准 `/userinfo` 返回协议对象。Atlas 另提供 `/oauth2/v1/userinfo`，它通过业务响应包装字段，且受网关策略约束。请勿把 `/oauth2/userinfo` 当作这两个端点的别名。字段范围见 [Scope](/docs/oauth2/concepts/scope)。部分 SDK 默认使用 Bearer，联调时确认 Atlas 资源实际收到 `Authorization: token …`。
 
-| 字段 | 类型 | 说明 |
-| :--- | :--- | :--- |
-| `issuer` | string | OIDC 服务唯一标识。必须与 ID Token 中的 `iss` 字段一致。 |
-| `authorization_endpoint` | string | OAuth2 授权地址。用于发起授权请求。 |
-| `device_authorization_endpoint` | string | OAuth2 设备码端点。 |
-| `token_endpoint` | string | Token 获取地址。用于使用授权码交换 Token。 |
-| `userinfo_endpoint` | string | 用户信息接口地址。 |
-| `jwks_uri` | string | JWKS 公钥地址。客户端用于验证 ID Token 签名。 |
-| `scopes_supported` | array | 支持的 Scope 列表。 |
-| `response_types_supported` | array | 支持的 OAuth2 response_type。 |
-| `id_token_signing_alg_values_supported` | array | ID Token 支持的签名算法。 |
+## 5. 认证等级与退出
 
-
----
-
-## 3. 获取 JWKS 公钥
-
-OIDC 使用 JWT 格式的 ID Token。
-
-客户端收到 ID Token 后，需要通过 Atlas 提供的 JWKS Endpoint 获取公钥，并验证 JWT 签名。
-
-### 2.1 接口请求信息
-
-- **请求地址**: `/api/auth/oauth2/jwks`
-- **请求方式**: `GET`
-- **接口说明**: 获取 Atlas JWT 签名公钥集合。
-
----
-
-### 3.2 调用示例
-
-```bash
-curl --location 'https://atlas.ys0921.sbs:4443/api/auth/oauth2/jwks'
-```
-
----
-
-### 3.3 响应说明
-
-响应示例
-
-```json
-{
-    "keys": [
-        {
-            "kty": "RSA",
-            "e": "AQAB",
-            "kid": "808b844c8b265249af94508bcecebdf0",
-            "n": "xxx"
-        }
-    ]
-}
-```
-
-字段说明：
-
-| 字段 | 类型 | 说明 |
-| :--- | :--- | :--- |
-| `kid` | string | 密钥唯一标识，与 JWT Header 中的 kid 对应。 |
-| `kty` | string | 密钥类型。 |
-| `alg` | string | 签名算法。 |
-| `n` | string | RSA 公钥模数。 |
-| `e` | string | RSA 公钥指数。 |
-
-
-## 4. OIDC 登录流程
-
-OIDC 登录流程基于 OAuth2 授权码模式扩展。
-
-流程如下：
-
-```
-客户端
-  |
-  | 1. 发起授权请求
-  ↓
-Atlas Authorization Endpoint
-  |
-  | 2. 用户认证授权
-  ↓
-Atlas
-  |
-  | 3. 返回 code
-  ↓
-客户端
-  |
-  | 4. code 换 Token
-  ↓
-Atlas Token Endpoint
-  |
-  | 返回 access_token + id_token
-  ↓
-客户端
-  |
-  | 5. 验证 id_token
-  ↓
-获取用户身份
-```
-
----
-
-## 5. ID Token 验证
-
-客户端收到 `id_token` 后，需要验证：
-
-| 校验项 | 说明 |
-| :--- | :--- |
-| 签名 | 使用 JWKS Endpoint 获取公钥验证 JWT 签名。 |
-| iss | 校验发行者是否等于 Discovery 返回的 issuer。 |
-| aud | 校验是否包含当前 client_id。 |
-| exp | 校验 Token 是否过期。 |
-| nonce | 如果请求携带 nonce，需要校验一致性。 |
-
-验证成功后，客户端可以信任 ID Token 中的用户身份信息。
-
-## 6. 认证等级和认证时间
-
-Atlas 会从授权时的会话保存认证结果。签发或刷新 ID Token 时，若授权记录中有与当前用户匹配的认证结果，ID Token 会包含以下声明。
+授权记录带有匹配的认证快照时，ID Token 可包含以下声明。旧会话缺少等级不能视作已完成 MFA。
 
 | 声明 | 示例 | 含义 |
 | --- | --- | --- |
-| `acr` | `urn:atlas:acr:medium` | Atlas 认证等级，取值后缀为 `low`、`medium` 或 `high`。 |
-| `amr` | `["pwd", "mfa", "otp"]` | 实际记录的认证方式。部分标识为 Atlas 自定义值。 |
-| `auth_time` | `1797213600` | 完成原始认证的 Unix 秒数。刷新令牌和扫码确认不会重置该时间。 |
+| `acr` | `urn:atlas:acr:medium` | Atlas 自定义等级，后缀为 `low`、`medium` 或 `high` |
+| `amr` | `["pwd","mfa","otp"]` | 记录的认证方式，部分标识由 Atlas 定义 |
+| `auth_time` | `1797213600` | 完成原始认证的 Unix 秒数，刷新和扫码确认不重置 |
 
-接入方应先完成 ID Token 校验，再按自己对签发方的信任配置、认证时效和应用要求评估这些声明。使用 UserInfo 时还需确认两者的 `sub` 一致。旧会话或缺少可信认证记录的授权可能没有等级声明，此时不能推断用户已通过 MFA。
-
-Atlas 自身登录回调仅接受本地授权服务器签发且与本次登录匹配的证明。跨会话继承最高为 `MEDIUM`，默认有效期为 30 分钟。管理员可在认证服务中使用 `security.assurance.inheritance-max-age` 配置该时间，例如 `PT15M`。该设置不改变访问令牌或刷新令牌的有效期。
+接入应用自行确定可信等级及最长时效。退出时先销毁应用会话，再按需撤销令牌。如需 OP 退出，请核对部署实际发现的 `end_session_endpoint` 及登记的退出回调。Atlas 的 `GET /oauth2/oidc/logout?state=…` 当前仅返回业务成功结果，不应作为已经注销所有会话的依据。

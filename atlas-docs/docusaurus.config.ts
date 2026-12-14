@@ -15,7 +15,7 @@ const config: Config = {
   },
 
   // Set the production url of your site here
-  url: 'https://atlas-docs.ys0921.sbs:4443',
+  url: 'https://atlas-docs.ys0921.top:4443',
   // Set the /<baseUrl>/ pathname under which your site is served
   // For GitHub pages deployment, it is often '/<projectName>/'
   baseUrl: '/',
@@ -71,6 +71,12 @@ const config: Config = {
         src: 'img/logo.svg',
       },
       items: [
+        {to: '/docs/start', label: '接入指南', position: 'left'},
+        {to: '/docs/oauth2', label: 'OAuth / OIDC', position: 'left'},
+        {to: '/docs/saml2', label: 'SAML', position: 'left'},
+        {to: '/docs/cas', label: 'CAS', position: 'left'},
+        {to: '/docs/oauth2/qr-code-login', label: '扫码登录', position: 'left'},
+        {to: '/docs/authentication', label: '登录与账号安全', position: 'left'},
         {
           href: 'https://github.com/yyyyyyyysssss/atlas',
           label: 'GitHub',
@@ -86,7 +92,11 @@ const config: Config = {
           items: [
             {
               label: '开发文档',
-              to: '/docs/oauth2',
+              to: '/docs/start',
+            },
+            {
+              label: '扫码登录',
+              to: '/docs/oauth2/qr-code-login',
             },
           ],
         },

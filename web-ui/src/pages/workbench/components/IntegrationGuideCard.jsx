@@ -1,65 +1,65 @@
 import React from 'react';
 import { Card, Typography, Flex, Button, theme, Row, Col, Tag } from 'antd';
-import { 
-    ShieldCheck, 
-    ExternalLink, 
-    ArrowRight, 
-    KeyRound, 
-    UserCheck, 
-    Building2, // 新增：代表企业级 SAML 2.0 的图标
+import {
+    ShieldCheck,
+    ExternalLink,
+    ArrowRight,
+    KeyRound,
+    UserCheck,
+    Building2,
+    Ticket,
     CheckCircle2
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+
+const docsBase = 'https://atlas-docs.ys0921.top:4443/docs';
 
 const { Text } = Typography;
 
 const IntegrationGuideCard = () => {
     const { token } = theme.useToken();
-    const navigate = useNavigate();
+    const { t } = useTranslation();
 
     const docsList = [
         {
-            key: 'oauth21',
-            title: 'OAuth 2.1 授权规范',
-            tag: 'OAuth 2.1',
+            key: 'oauth2',
+            title: t('OAuth 授权'),
+            tag: 'OAuth 2.0',
             tagColor: 'blue',
             icon: <KeyRound size={20} color={token.colorPrimary} />,
-            description: '基于最新 OAuth 2.1 标准，整合最佳安全实践，全面保障客户端与 API 安全。',
-            features: [
-                '强制启用 PKCE 防御截获攻击',
-                '废弃 Implicit & Password 模式',
-                '重定向地址严格精确匹配'
-            ],
-            link: 'https://atlas-docs.ys0921.sbs:4443/docs/oauth2',
+            description: t('注册应用并获取 API 访问权限，或将 Atlas 接入上游授权服务器。'),
+            features: [t('授权码与 PKCE'), t('设备码与扫码授权'), t('权限范围与令牌')],
+            link: `${docsBase}/oauth2`,
         },
         {
             key: 'oidc',
-            title: 'OIDC 身份认证',
-            tag: 'OIDC 1.0',
+            title: t('OIDC 身份认证'),
+            tag: 'OIDC',
             tagColor: 'purple',
             icon: <UserCheck size={20} color={token.colorPurple || token.colorPrimary} />,
-            description: '基于 OAuth 2.1 之上的身份层，通过 ID Token 快速解析与验证用户身份信息。',
-            features: [
-                '/.well-known 端点自动发现',
-                'ID Token 验签 (JWKS 公钥库)',
-                '标准 UserInfo 声明与读取'
-            ],
-            link: 'https://atlas-docs.ys0921.sbs:4443/docs/oauth2/oidc',
+            description: t('配置 Atlas 作为身份提供方或依赖方，验证登录用户身份。'),
+            features: [t('服务发现'), t('ID Token 签名校验'), t('读取用户信息')],
+            link: `${docsBase}/oauth2/oidc`,
         },
-        // 新增 SAML 2.0 SP 卡片
         {
             key: 'saml2',
-            title: 'SAML 2.0 企业 SSO',
-            tag: 'SAML 2.0 (SP)',
+            title: t('SAML 单点登录'),
+            tag: 'SAML 2.0',
             tagColor: 'orange',
-            icon: <Building2 size={20} color={token.colorWarning || '#fa8c16'} />,
-            description: '作为服务提供者（SP）对接企业级 IdP（Okta, Azure AD 等），支持企业单点登录。',
-            features: [
-                '提供 SP 元数据 (Metadata) 与 ACS 端点',
-                '支持 SAML 断言签名与证书配置',
-                '灵活的属性映射 (Email / Roles)'
-            ],
-            link: 'https://atlas-docs.ys0921.sbs:4443/docs/saml2',
+            icon: <Building2 size={20} color={token.colorWarning || token.colorPrimary} />,
+            description: t('配置 Atlas 作为 IdP 或 SP，与企业系统交换签名断言。'),
+            features: [t('实体标识与 ACS'), t('签名证书'), t('断言与属性映射')],
+            link: `${docsBase}/saml2`,
+        },
+        {
+            key: 'cas',
+            title: t('CAS 单点登录'),
+            tag: 'CAS',
+            tagColor: 'green',
+            icon: <Ticket size={20} color={token.colorSuccess || token.colorPrimary} />,
+            description: t('将业务系统接入 Atlas CAS 服务，或通过上游 CAS 登录 Atlas。'),
+            features: [t('注册服务地址'), t('签发和校验服务票据'), t('回调与账号映射')],
+            link: `${docsBase}/cas`,
         },
     ];
 
@@ -68,28 +68,31 @@ const IntegrationGuideCard = () => {
             title={
                 <Flex align="center" gap={8}>
                     <ShieldCheck size={18} color={token.colorPrimary} />
-                    <Text strong>接入指引</Text>
+                    <Text strong>{t('接入指引')}</Text>
                 </Flex>
             }
             extra={
                 <Button
                     type="link"
                     size="small"
-                    onClick={() => window.open('https://atlas-docs.ys0921.sbs:4443/', '_blank')}
+                    href={`${docsBase}/start`}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     style={{ padding: 0 }}
                 >
-                    完整文档中心 <ExternalLink size={12} />
+                    {t('完整文档中心')} <ExternalLink size={12} />
                 </Button>
             }
             variant="borderless"
         >
             <Flex vertical gap={16}>
-                {/* 调整栅格：手机 1 列 (24)，平板 2 列 (12)，电脑 3 列 (8) */}
                 <Row gutter={[16, 16]}>
                     {docsList.map((doc) => (
-                        <Col xs={24} md={12} lg={8} key={doc.key}>
-                            <div
-                                onClick={() => window.open(doc.link, '_blank')}
+                        <Col xs={24} md={12} key={doc.key}>
+                            <a
+                                href={doc.link}
+                                target="_blank"
+                                rel="noopener noreferrer"
                                 style={{
                                     padding: '16px',
                                     borderRadius: token.borderRadiusLG,
@@ -148,11 +151,11 @@ const IntegrationGuideCard = () => {
                                 {/* 卡片底部跳转提示 */}
                                 <Flex align="center" justify="flex-end" gap={4} style={{ marginTop: 16 }}>
                                     <Text strong style={{ fontSize: 12, color: token.colorPrimary }}>
-                                        阅读接入文档
+                                        {t('阅读接入文档')}
                                     </Text>
                                     <ArrowRight size={14} color={token.colorPrimary} />
                                 </Flex>
-                            </div>
+                            </a>
                         </Col>
                     ))}
                 </Row>

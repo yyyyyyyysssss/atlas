@@ -1,0 +1,91 @@
+---
+title: 客户端证书认证
+sidebar_position: 3
+---
+
+Atlas 用客户端证书识别用户。浏览器在 TLS 握手中证明持有私钥，证书入口返回短期挑战，登录页再将挑战提交给普通认证接口。本页讨论个人登录证书。SAML 的消息签名证书见 [SAML IdP](/docs/saml2)。
+
+## 部署前检查
+
+| 组件 | 要配置的内容 |
+| --- | --- |
+| auth-service | 检查 `security.certificate` 下 CA 密钥库、密码及签发配置。签发私钥只留在受控服务端 |
+| 证书入口 | HTTPS 服务证书匹配域名，启用客户端证书请求和信任链验证。dev 网关的额外 HTTPS 连接器读取 `security.local-https` 与 `security.client-certificate.trust-store` 等设置 |
+| 网关到认证服务 | 确认 `ClientCertificateFilterFunction` 能获取已验证的终端证书和链。隔离后端入口，清理外部传入的证书头，只允许可信代理传递 `Client-Cert`、`Client-Cert-Chain` |
+| web-ui | `VITE_API_CERT_URL` 填证书入口的源，例如 `https://cert.example.com`，重新构建。允许来自登录页的携带凭据请求，挑战路径不能重定向 |
+
+确保签发 CA 与信任库对应。普通登录入口与证书入口分开部署时，只有申请挑战一步需要访问证书入口。不要把私钥、P12 文件或密码作为登录请求字段。
+
+## 为已有账号签发并绑定
+
+先用其他方式登录，按[账号安全验证](/docs/authentication#绑定和解除凭据)取得 `BIND_CERTIFICATE` 票据。以下方式二选一，每次申请使用新票据。
+
+### 服务端生成密钥对
+
+向 `POST /account/certificate/generate` 提交 JSON。
+
+```json
+{
+  "ticket": "<账号操作票据>",
+  "label": "办公电脑",
+  "password": "<用于保护导出文件的独立密码>"
+}
+```
+
+成功响应为 `application/x-pkcs12` 文件 `atlas-client.p12`。下载后导入操作系统或浏览器的个人证书库，输入导出密码并确认存在对应私钥。前端按二进制下载，失败时检查 HTTP 状态及响应类型，避免把错误 JSON 保存为证书。
+
+### 客户端生成密钥对
+
+在本机或硬件密钥设备上生成密钥对并导出 ASCII PEM 格式签名请求 CSR。将 CSR 上传至 `POST /account/certificate/csr`，表单类型为 `multipart/form-data`。提供 `file`、`ticket` 和可选的 `label`，不要上传私钥。
+
+```js
+const form = new FormData()
+form.set('file', csrFile)
+form.set('ticket', ticket)
+form.set('label', '办公电脑')
+const response = await fetch(AUTH + '/account/certificate/csr', {
+  method: 'POST', credentials: 'include', body: form
+})
+if (!response.ok) throw new Error('证书签发失败')
+const certificate = await response.blob()
+```
+
+将返回的 `atlas-client.crt` 与生成 CSR 时的私钥配对安装。单独导入公钥证书无法完成登录。可在账号安全页核对绑定记录。
+
+## 证书登录
+
+1. 每次尝试生成新的随机 `codeVerifier`，对其文本做 SHA-256 并使用无填充 Base64URL 编码为 `codeChallenge`。
+2. 到证书入口发送表单。用户选择证书，服务端验证后签发一次性 `challenge`，有效期 60 秒。注意区分浏览器生成的摘要和服务端返回的挑战。
+3. 向普通 `AUTH` 提交登录，按[登录结果](/docs/authentication#处理登录结果)继续。下例复用该页的 `post` 函数。
+
+```js
+const encode = bytes => btoa(String.fromCharCode(...bytes))
+  .replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+const codeVerifier = encode(crypto.getRandomValues(new Uint8Array(32)))
+const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(codeVerifier))
+const codeChallenge = encode(new Uint8Array(digest))
+const url = new URL('/api/auth/certificate/challenge', import.meta.env.VITE_API_CERT_URL)
+const response = await fetch(url, {
+  method: 'POST', credentials: 'include', cache: 'no-store', redirect: 'error',
+  body: new URLSearchParams({ purpose: 'LOGIN', codeChallenge })
+})
+if (!response.ok) throw new Error('无法获取挑战')
+const result = await response.json()
+if (result.code !== 0 || !result.data?.challenge) throw new Error('证书验证失败')
+const { data } = await post('/login/certificate', {
+  challenge: result.data.challenge, codeVerifier, clientType: 'WEB'
+})
+```
+
+## 账号验证、换证与解除
+
+已登录用户验证身份时，向同一证书入口提交 `purpose=ACCOUNT_VERIFY`，省略 `codeChallenge`。再调用 `POST /account/certificate/verify`，正文为 `{"challenge":"<本次挑战>"}`，成功后取得操作票据。登录和账号验证挑战不能混用。
+
+换证时先安装并测试新证书。解除旧证书时用 `UNBIND_CERTIFICATE` 取得票据，向 `DELETE /account/certificate` 提交 `{"ticket":"<票据>","credentialId":123}`。丢失设备时还应按组织 CA 流程处理证书吊销并检查现有会话。
+
+| 现象 | 定位方法 |
+| --- | --- |
+| 没有弹出证书选择 | 检查实际请求域名、TLS 连接器、个人证书私钥及浏览器缓存的选择 |
+| TLS 失败 | 分别核对站点证书和客户端证书的有效期、信任根、中间链与主机时间 |
+| 握手通过但挑战失败 | 检查网关转发、绑定记录、用途和摘要。登录摘要应为 43 位 Base64URL |
+| 登录提示挑战无效 | 使用同一次请求生成的 verifier，避免并发覆盖。过期或已使用时重新申请 |

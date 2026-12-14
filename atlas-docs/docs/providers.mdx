@@ -1,0 +1,74 @@
+---
+title: 身份源配置与回调
+sidebar_position: 2
+---
+
+Atlas 作为客户端时，先在上游注册 Atlas，再把上游配置填入 Atlas 的身份源。下文用 `provider` 表示稳定的身份源标识，例子中的 `atlas`、`github` 需要与实际配置一致。
+
+## 维护身份源
+
+| 管理接口 | 操作 |
+| --- | --- |
+| `GET /identity-providers` | 查看当前可管理的身份源、启用状态和协议 |
+| `GET /identity-providers/{provider}/protocols/{protocol}` | 读取配置，避免缓存含密钥的响应 |
+| `PATCH /identity-providers/{provider}/protocols/{protocol}` | 提交协议配置。路径中的协议使用 `OAUTH2`、`OIDC`、`SAML2`、`CAS` 或 `LDAP` |
+| `PATCH /identity-providers/{provider}` | 按需更新 `name`、`enabled`、`useProxy` |
+
+当前管理服务限定 `github`、`google`、`atlas`。协议处理器的能力与管理列表是两回事。部署新的标识前需由管理员在身份源配置存储中预置相应记录并接入登录入口。不要直接把示例名称当作创建接口。
+
+```bash
+# 先读取并在受控环境核对，CONFIG_FILE 为本地受保护的配置文件。
+curl -fsS -b "$COOKIE_FILE" "$AUTH/identity-providers"
+curl -fsS -b "$COOKIE_FILE" -X PATCH -H 'Content-Type: application/json' \
+  --data-binary "@$CONFIG_FILE" "$AUTH/identity-providers/$PROVIDER/protocols/$PROTOCOL"
+```
+
+密钥由部署环境或密钥管理系统提供。更新前保留不含明文凭据的配置快照，验证新配置后再停用旧凭据。`useProxy` 控制身份源的出站请求，和 CAS 的代理票据是两个功能。
+
+## 从 Atlas 发起登录
+
+```bash
+curl -fsSG "$AUTH/thirdParty/authorizeUrl/$PROVIDER" \
+  --data-urlencode "protocol=$PROTOCOL" \
+  --data-urlencode 'targetUrl=/account-settings'
+```
+
+读取 `data.authorizeUrl`，浏览器顶层导航到该地址。OAuth/OIDC 还会返回 `state` 和 `isPKCERequired`。开启 PKCE 时，在导航前生成 verifier，把 challenge 和方法追加到授权地址，按 `state` 在当前标签页保存 verifier。只接受经过允许的回跳地址。SAML/CAS 的普通登录使用票据回调，不要假定这些流程会保留 OAuth 的 `targetUrl`。
+
+| 协议 | 浏览器进入的 Atlas UI 路由 | UI 调用的后端 |
+| --- | --- | --- |
+| OAuth / OIDC | `/oauth2/callback/{provider}` | `GET /thirdParty/callback/{provider}?code=…&state=…&code_verifier=…` |
+| SAML | `/saml2/callback/{provider}` | `GET /thirdParty/SAML2/callback/{provider}/ticket?ticket=…` |
+| CAS | `/cas/callback/{provider}` | `GET /thirdParty/CAS/callback/{provider}/ticket?ticket=…` |
+
+SAML 的 `ticket` 是 Atlas 处理断言后生成的内部票据。CAS 的 `ticket` 是上游发出的 ST。OAuth 回调的 `state` 在服务端默认保存 5 分钟，消费后失效。现有前端通过 GET 提交回调参数，代理日志应屏蔽查询串。收到结果后清除临时参数，不要重新提交旧回调。
+
+## 回调如何落到本地账号
+
+按 `callbackStatus` 分支处理。`LOGIN` 还要检查 `tokenResponse.status`，若为 `MFA_REQUIRED` 则继续[二次认证](/docs/authentication/mfa)。`BIND` 表示当前账号的关联操作结束。`DENIED` 展示错误并允许从登录入口重新发起。
+
+普通联邦登录先按 `provider + sub` 找已有关联。当前实现对首次登录还会尝试用邮箱、手机号匹配本地账号，未匹配时可能新建用户。上线前用重复邮箱、缺失邮箱、变更邮箱和同名用户验证归属。只接入能保证标识归属的身份源，禁止把可任意编辑的显示名映射为 `sub`。
+
+## LDAP 目录登录
+
+LDAP 通过 Atlas 后端连接目录，直接验证用户名和密码，无需申请授权地址。适用于已有企业目录、希望用户在 Atlas 登录页输入目录账号的场景。以下配置用于已启用的 LDAP 身份源，地址和目录结构须换成企业实际值。
+
+```json
+{
+  "url": "ldaps://directory.example.com:636",
+  "baseDn": "ou=people,dc=example,dc=com",
+  "bindDn": "cn=atlas-reader,ou=services,dc=example,dc=com",
+  "bindPassword": "<只读查询账号密码>",
+  "userSearch": { "base": "", "filter": "(&(objectClass=inetOrgPerson)(uid={0}))" },
+  "mappings": { "sub": "entryUUID", "email": "mail", "phone": "telephoneNumber", "fullName": "cn" }
+}
+```
+
+1. 确保认证服务信任目录的 TLS 证书，查询账号有读取目标属性的权限。`sub` 应映射为目录中稳定且唯一的属性。
+2. `userSearch.filter` 必须包含 `{0}`，服务端将经 LDAP 过滤器转义的用户名填入。当前实现以 `baseDn` 为查询根，不能依赖 `userSearch.base` 缩小范围。
+3. 自建登录页通过 HTTPS 调用 `POST /thirdParty/ldap/login/{clientName}`，路径使用已配置的身份源标识，JSON 正文为 `{"username":"<目录账号>","password":"<目录密码>"}`。目录查询密码只保存在服务端。
+4. 按上文的账号关联和 MFA 分支处理响应。查询必须唯一命中。连接失败时检查 DNS、证书链和端口，认证失败时检查凭据、搜索范围、重复账号及属性读取权限。
+
+## 双角色联调
+
+先用私密窗口清除历史会话。从 Atlas 选择身份源，验证上游登录、回调和 `/me`。再用同一浏览器重复登录测试会话复用。检查两侧主体标识、原始认证时间和目标应用，不要用浏览器 Cookie 相同来判定 MFA 已完成。跨会话继承条件见[认证等级](/docs/authentication/mfa)。

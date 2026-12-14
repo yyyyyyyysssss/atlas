@@ -1,0 +1,64 @@
+---
+title: 通行密钥与 WebAuthn
+sidebar_position: 2
+---
+
+通行密钥的私钥由认证器保管，Atlas 保存公钥凭据。用户在设备上解锁后，浏览器返回注册结果或登录断言。应用不需要接收指纹、面部数据或设备 PIN。
+
+## 配置站点
+
+在 auth-service 配置登录页对应的 RP 和来源。例如前端运行在 `https://login.example.com` 时可使用以下配置。
+
+```yaml
+security:
+  webauthn:
+    rpId: login.example.com
+    rpName: Atlas
+    origins:
+      - https://login.example.com
+```
+
+RP ID 使用域名，来源包含协议及实际非默认端口，不带路径。生产使用 HTTPS，开发时核对 dev 配置与浏览器地址。更换 RP ID 前安排用户重新注册。跨域部署要允许 `X-Webauthn-Id` 请求头，代理应保留该头。
+
+以下示例复用[登录页请求函数](/docs/authentication)，假设浏览器支持 WebAuthn JSON 转换方法。先检测 `window.PublicKeyCredential`、转换方法和 `toJSON`，不支持时提供兼容转换或可用的其他登录方式。
+
+## 给当前账号注册
+
+1. 已登录用户在账号安全页添加通行密钥，使用 `BIND_WEBAUTHN` 完成[身份验证](/docs/authentication#绑定和解除凭据)，取得 `ticket`。
+2. 请求注册选项，浏览器调用 `create`。提示用户选择保存位置并完成设备验证。
+3. 把返回的完整凭据和便于识别的名称提交到账号接口。注册选项的 `webauthnId` 只与本次操作配对。
+
+```js
+const { webauthnId, publicKey } = await post('/webauthn/register/options')
+const options = PublicKeyCredential.parseCreationOptionsFromJSON(publicKey)
+const credential = await navigator.credentials.create({ publicKey: options })
+if (!credential) throw new Error('未取得注册凭据')
+await post('/account/webauthn/register', {
+  ticket,
+  publicKey: { label: '办公室电脑', credential: credential.toJSON() }
+}, { 'X-Webauthn-Id': webauthnId })
+```
+
+## 登录与账号验证
+
+```js
+const { webauthnId, publicKey } = await post('/webauthn/authenticate/options')
+const options = PublicKeyCredential.parseRequestOptionsFromJSON(publicKey)
+const assertion = await navigator.credentials.get({ publicKey: options })
+if (!assertion) throw new Error('未取得登录断言')
+const { data } = await post('/login/webauthn', {
+  clientType: 'WEB',
+  webauthnAuthenticationRequest: assertion.toJSON()
+}, { 'X-Webauthn-Id': webauthnId })
+```
+
+登录结果进入[统一登录处理](/docs/authentication#处理登录结果)。如果用户已经登录，想用通行密钥验证其他操作，则重新获取认证选项并调用 `get`，改向 `POST /account/webauthn/verify?securityScene=BIND_TOTP` 提交 `assertion.toJSON()` 本身。仍要携带本次 `X-Webauthn-Id`。成功后取账号操作票据。
+
+解除绑定使用 `UNBIND_WEBAUTHN` 获取新票据，向 `DELETE /account/webauthn/unbind` 发送 `{"ticket":"<票据>","credentialId":"<凭据标识>"}`。服务端解除后，用户还可在设备密码管理器中移除对应条目。
+
+## 验收与排错
+
+- 注册后退出，再用同一 RP 登录。若设备找不到凭据，检查选用的账号、认证器及凭据同步情况。
+- `SecurityError` 优先检查来源、HTTPS 和 RP ID。`NotAllowedError` 可能是用户取消、超时或无匹配凭据，允许用户主动重试。
+- 自行转换时将 challenge、注册 user.id 及凭据列表中的 id 从 Base64URL 解码为二进制。回传时保留完整客户端数据、认证器数据、签名和扩展结果。参见 [WebAuthn 数据结构](https://www.w3.org/TR/webauthn-2/)。
+- 服务端提示挑战错误时，检查选项和请求头来自同一次操作，避免多标签页覆盖。重试从获取新选项开始，不能重放原断言。

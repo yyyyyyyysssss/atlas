@@ -1,0 +1,58 @@
+---
+title: Web3 钱包认证
+sidebar_position: 4
+---
+
+Atlas 通过签名恢复钱包地址，验证请求者能控制该地址。整个过程无需转账、授权代币额度或提交助记词。
+
+:::warning 首次使用前选择账号
+未绑定的钱包直接调用 `/login/web3` 登录，验签通过后会创建用户并保存钱包凭据。希望继续使用现有账号时，先登录该账号，从账号安全页绑定钱包。不要用首次钱包登录测试已有账号绑定。
+:::
+
+## 申请签名原文
+
+连接钱包，读取用户选择的地址。绑定、登录和验证都调用 `POST /web3/wallet/register/options`。下面以当前控制台使用的 EOA 签名为例，`post` 见[登录请求封装](/docs/authentication)，`signMessageAsync` 由钱包 SDK 提供。
+
+```js
+async function proveWallet(address, signMessageAsync) {
+  const { data } = await post('/web3/wallet/register/options', {
+    address, walletType: 'EOA', label: '常用钱包', source: 'browser'
+  })
+  const signature = await signMessageAsync({ account: address, message: data.message })
+  if (Date.now() >= data.expiresAt) throw new Error('签名请求已过期')
+  return { web3Id: data.web3Id, signature }
+}
+```
+
+响应里的 `challenge` 是本次随机值，`web3Id` 标识服务端保存的上下文，`expiresAt` 为毫秒时间戳，有效期 300 秒。签署完整 `message`，保留原始空格、换行和大小写。不要只签 challenge。每次操作重新请求和签名。
+
+| walletType | 处理方式 |
+| --- | --- |
+| `EOA`，默认 | 使用钱包的个人消息签名能力，传入返回的 UTF-8 文本。避免再次添加前缀或手工哈希 |
+| `EIP712` | `message` 为结构化 JSON 字符串。用支持 [EIP-712](https://eips.ethereum.org/EIPS/eip-712) 的钱包签署完整类型定义、域和消息。不能对 JSON 文本执行个人签名 |
+
+钱包支持 `eth_signTypedData_v4` 时，申请选项改用 `walletType: 'EIP712'`。核对钱包显示的地址、域和内容后签名。示例中 `provider` 为用户选定的钱包提供器，`options` 为本次选项的 data。
+
+```js
+const signature = await provider.request({
+  method: 'eth_signTypedData_v4',
+  params: [address, options.message]
+})
+```
+
+## 将签名用于对应操作
+
+以下操作互斥，`proof` 代表本次的 `{ web3Id, signature }`。签名校验成功后上下文被消费。服务端使用恢复出的地址核对原始请求，账号关联以服务端记录为准。
+
+| 目标 | 请求 | 成功后 |
+| --- | --- | --- |
+| 绑定已有账号 | 用 `BIND_WEB3_WALLET` 取得[操作票据](/docs/authentication#绑定和解除凭据)，`POST /account/web3/wallet` 提交 `{ ...proof, ticket }` | 刷新账号安全页，核对地址 |
+| 登录 | `POST /login/web3` 提交 `{ ...proof, clientType: 'WEB' }` | 处理登录状态，检查 `GET /me` |
+| 验证当前账号 | `POST /account/web3/wallet/verify` 提交 `{ ...proof, securityScene: 'BIND_TOTP' }` | 使用返回的 ticket 继续目标操作 |
+| 解绑 | 用 `UNBIND_WEB3_WALLET` 取得票据，`DELETE /account/web3/wallet` 提交 `{ ticket, credentialId }` | 使用绑定记录的数字 ID，重新检查绑定列表 |
+
+## 联调与异常
+
+- 用户取消签名时结束本次尝试，不要循环唤醒钱包。钱包切换地址或连接断开后丢弃未完成的请求。
+- 验签失败时核对当前地址、签名方式及原文是否被修改。地址已绑定其他账号时先核对账号归属，避免自动迁移。
+- 用测试账号验证绑定、退出、再次登录能得到原账号。再验证重复提交、过期签名和错误地址不会完成原操作。解绑后的地址直接登录可能创建新账号，验收解绑优先查看绑定列表。

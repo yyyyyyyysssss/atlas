@@ -1,70 +1,63 @@
 ---
-title: Atlas 作为 CAS Server
-sidebar_position: 1
+title: CAS 单点登录
 ---
-
-CAS 适用于已有票据登录的业务系统。浏览器携带一次性 Service Ticket（ST）返回应用，应用后端主动向 Atlas 验票，成功后建立自己的会话。接入外部 CAS 请看 [Atlas 作为 CAS Client](/docs/cas/client)。
-
-## 1. 登记服务
-
-在项目应用下创建 CAS 客户端，或向 `POST /{projectCode}/{applicationId}/cas/save` 提交以下配置。
-
-```json
-{
-  "clientName": "采购门户",
-  "service": "https://app.example.com/cas/callback",
-  "proxyEnabled": false,
-  "proxyCallbackUrls": [],
-  "attributeMappings": {"preferred_username": "login", "email": "mail"},
-  "description": "采购门户 Web 登录"
-}
-```
-
-`service` 是接收浏览器回跳的完整地址。登录、验票和注册使用同一字符串，含协议、端口、路径及既有查询参数。不要在验票时附加 Atlas 回传的 ticket。`attributeMappings` 从 Atlas 属性名映射到客户端识别的字段名，CAS 3 才返回属性块。
-
-## 2. 登录和验票
 
 ```mermaid
 sequenceDiagram
     participant B as 浏览器
-    participant C as 业务服务
+    participant C as 应用后端
     participant A as Atlas CAS
-    B->>C: 访问受保护页面
-    C-->>B: 重定向到 CAS 登录入口
-    B->>A: login，传 service
-    A-->>B: 登录并跳回 service，携带 ST
-    B->>C: 回调，携带 ticket
-    C->>A: serviceValidate，提交原 service 与 ST
-    A-->>C: XML 成功或失败
-    C-->>B: 设置业务会话，跳回干净地址
+    B->>C: 访问业务页面
+    C-->>B: 重定向到 CAS 登录地址
+    B->>A: GET /cas/login
+    A-->>B: 登录后重定向到 service
+    B->>C: 携带 ticket 和 relayState
+    C->>A: GET /cas/p3/serviceValidate
+    A-->>C: 验票结果 XML
+    C-->>B: 验票通过，建立应用会话
 ```
 
-浏览器地址示例。`service` 只 URL 编码一次。若传 `relayState`，Atlas 会在成功回跳时一并返回，客户端应只接受本次事务生成的随机值。
+应用接收一次性服务票据（ST），后端向 Atlas 验票。先设置 [AUTH](/docs/start#curl)，将应用回调地址保存为 `SERVICE`。本例使用 CAS 3。
 
-```text
-https://login.example.com/api/auth/cas/login?service=https%3A%2F%2Fapp.example.com%2Fcas%2Fcallback&relayState=STATE
-https://app.example.com/cas/callback?ticket=ST-EXAMPLE&relayState=STATE
-```
-
-以下请求仅在业务后端执行。每张票只能选一个端点验一次，手工验过的 ST 不能再交给业务应用。
+## 1. 浏览器发起登录
 
 ```bash
-export SERVICE='https://app.example.com/cas/callback'
-curl -fsSG "$AUTH/cas/p3/serviceValidate" \
-  --data-urlencode "service=$SERVICE" --data-urlencode "ticket=$ST"
+SERVICE='https://app.example.com/cas/callback'
+RELAY_STATE=$(openssl rand -hex 32)
+curl -iG "$AUTH/cas/login" \
+  --data-urlencode "service=$SERVICE" \
+  --data-urlencode "relayState=$RELAY_STATE"
 ```
 
-| HTTP GET 路径 | 用途 |
+| 查询参数 | 含义 |
 | --- | --- |
-| `/cas/login` | 登录，`service` 必填 |
-| `/cas/serviceValidate` | CAS 2 ST 校验，主要返回用户标识 |
-| `/cas/p3/serviceValidate` | CAS 3 ST 校验，含用户属性 |
-| `/cas/proxy` | 用 PGT 申请代理票据 PT |
-| `/cas/proxyValidate`、`/cas/p3/proxyValidate` | 对应 CAS 2、3 的 PT 校验 |
+| `service` | 必填，应用接收票据的完整地址。协议、端口、路径、尾斜杠及原查询串必须与约定值一致 |
+| `relayState` | 可选，Atlas 会原样回传。示例使用一次性随机值，跳转前存入应用会话 |
 
-`renew` 和 `gateway` 只接受 true/false，不能同时为 true。当前实现未完整落实强制重认证与无交互返回语义，不能依赖这两个参数完成敏感操作验证。
+Atlas 根据会话状态引导用户登录，成功后将浏览器重定向回应用。首次请求可能先跳到 Atlas 登录页。
 
-## 3. 解析响应
+```http
+HTTP/1.1 302 Found
+Location: https://app.example.com/cas/callback?ticket=ST-example&relayState=example-state
+```
+
+回调中核对 `relayState`，取出 `ticket` 保存为 `ST`。缺少票据或关联值不匹配时停止登录。
+
+## 2. 应用后端验票 {/* #validate */}
+
+```bash
+curl -sSG "$AUTH/cas/p3/serviceValidate" \
+  --data-urlencode "service=$SERVICE" \
+  --data-urlencode "ticket=$ST"
+```
+
+`service` 使用第 1 步的原值，不追加 `ticket` 和 `relayState`。`ticket` 为刚收到的 ST。两个参数都必填。使用 CAS 2 时将路径换成 `/cas/serviceValidate`，仅返回用户标识等基本信息，不含 CAS 3 的属性块。
+
+一张 ST 只能验证一次。手工用 curl 验票后，应用不能再用同一张票。超时或响应丢失时重新发起登录。
+
+## 3. 根据 XML 建立会话
+
+成功与失败都可能返回 HTTP 200。后端按命名空间解析 XML，关闭 DTD 和外部实体解析。
 
 ```xml
 <cas:serviceResponse xmlns:cas="http://www.yale.edu/tp/cas">
@@ -73,29 +66,43 @@ curl -fsSG "$AUTH/cas/p3/serviceValidate" \
     <cas:attributes>
       <cas:login>demo</cas:login>
       <cas:mail>demo@example.com</cas:mail>
-      <cas:acr>urn:atlas:acr:medium</cas:acr>
-      <cas:amr>pwd mfa otp</cas:amr>
-      <cas:auth_time>1797213600</cas:auth_time>
     </cas:attributes>
   </cas:authenticationSuccess>
 </cas:serviceResponse>
 ```
 
-按 XML 命名空间解析，关闭 DTD 和外部实体解析。只在 `authenticationSuccess` 且 `user` 非空时创建会话。失败时读取 `authenticationFailure` 的 `code`。申请代理票据时检查 `proxyFailure`。HTTP 200 也可能携带失败 XML。`user` 是 Atlas 用户 ID 字符串。认证上下文存在时，`amr` 为空格分隔文本，`auth_time` 为原认证时间。
+仅当存在 `authenticationSuccess` 且 `user` 非空时，才用该用户标识关联账号、创建应用会话并重定向到不带票据的页面。`attributes` 是可选属性，名称由双方约定。
 
-## 4. 可选的代理访问
+若收到 `authenticationFailure`，读取其 `code` 属性排查。先核对两次 `service` 是否一致，再检查票据是否过期或已被使用。
 
-服务 A 已登录用户，要代表该用户访问服务 B 时才启用代理。先分别注册 A、B。A 的 `proxyEnabled` 设为 true，`proxyCallbackUrls` 至少包含一条可由 Atlas 访问的 HTTPS 回调地址。
+## 4. 可选的代理访问 {/* #proxy */}
 
-1. A 验证新 ST 时同时传 `pgtUrl`。Atlas 向白名单回调发起 GET，传递 `pgtId` 和 `pgtIou`。A 保存二者关联并返回成功。回调失败时服务器删除刚创建的 PGT。
-2. A 将验票 XML 的 `proxyGrantingTicket`（IOU）换成本地保存的 `pgtId`。PGT 保留在 A 的后端，有效期 8 小时，可用于申请多张 PT。
-3. A 调用代理接口，从 `proxySuccess/proxyTicket` 读取 PT 并交给 B。B 使用自己的已注册地址验证 PT，检查代理链 `proxies/proxy` 是否符合业务策略。
+仅当应用 A 需要代表用户访问服务 B 时使用。A 需已获准使用代理，并具备 Atlas 可访问的 HTTPS 回调地址 `PGT_URL`。
+
+**A 在第 2 步验票时增加 `pgtUrl`**，用下面的请求替换普通验票请求。
 
 ```bash
-curl -fsSG "$AUTH/cas/proxy" \
+curl -sSG "$AUTH/cas/p3/serviceValidate" \
+  --data-urlencode "service=$SERVICE" --data-urlencode "ticket=$ST" \
+  --data-urlencode "pgtUrl=$PGT_URL"
+```
+
+Atlas 向 `pgtUrl` 发起 GET。A 保存回调中的代理授权票据 `pgtId` 和关联号 `pgtIou`，返回成功。将验票 XML 中的 `proxyGrantingTicket` 与 `pgtIou` 匹配，找到对应的 `pgtId` 作为 `PGT`。
+
+**A 申请代理票据**。`pgt` 是上一步的代理授权票据，`targetService` 是 B 的完整服务地址。
+
+```bash
+curl -sSG "$AUTH/cas/proxy" \
   --data-urlencode "pgt=$PGT" --data-urlencode "targetService=$SERVICE_B"
-curl -fsSG "$AUTH/cas/p3/proxyValidate" \
+```
+
+A 从 XML 的 `proxySuccess/proxyTicket` 取出代理票据 `PT` 交给 B。若返回 `proxyFailure` 则停止。
+
+**B 验证代理票据**。`ticket` 传 PT，`service` 传 B 的原服务地址。
+
+```bash
+curl -sSG "$AUTH/cas/p3/proxyValidate" \
   --data-urlencode "ticket=$PT" --data-urlencode "service=$SERVICE_B"
 ```
 
-登录请求上下文、ST、PT 均为 5 分钟，ST 和 PT 分别一次性消费。超时或响应丢失时重新发起相应流程。退出时清除客户端会话。本页的验票端点不提供全局注销通知。
+CAS 2 使用 `/cas/proxyValidate`。B 按第 3 步解析 XML，还要检查 `proxies/proxy` 返回的代理链是否可信。

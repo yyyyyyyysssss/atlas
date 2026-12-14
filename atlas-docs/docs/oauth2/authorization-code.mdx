@@ -1,112 +1,126 @@
 ---
-title: 授权码、PKCE 与令牌生命周期
-sidebar_position: 2
+title: OAuth 2.0 授权码
 ---
-
-本页以有后端的 Web 应用为例。先[注册客户端](/docs/oauth2)，约定 `AUTH`、`CLIENT_ID`、`CLIENT_SECRET` 和 `REDIRECT_URI`，最后一项必须精确匹配注册值。示例中的脚本仅用于本地联调。
 
 ```mermaid
 sequenceDiagram
     participant B as 浏览器
     participant C as 应用后端
     participant A as Atlas
-    B->>C: 开始登录
-    C->>C: 保存 state、nonce、verifier
-    C-->>B: 重定向到授权地址
-    B->>A: authorize + challenge
-    A-->>B: 完成登录与必要的确认，跳回 redirect_uri
+    B->>C: 请求授权
+    C-->>B: 保存 state 和 verifier，重定向
+    B->>A: GET /oauth2/authorize
+    A-->>B: 登录授权后重定向到回调地址
     B->>C: code 和 state
-    C->>C: 校验并消费 state
-    C->>A: POST token + code + verifier
-    A-->>C: 令牌响应
-    C-->>B: 建立本地会话
+    C->>A: POST /oauth2/token
+    A-->>C: 访问令牌 JSON
+    C->>A: GET /oauth2/v1/userinfo
+    A-->>C: 用户资料 JSON
 ```
 
-## 1. 建立一次登录事务
+以下以读取用户资料为例。要建立登录会话，请使用 [OIDC](/docs/oauth2/oidc)。先设置[环境变量](/docs/start#curl)，再生成并保存 [state 和 PKCE 参数](/docs/oauth2#pkce)。
 
-将下面文件保存为 `start.mjs`。需要 Node.js 18 或更高版本。仅在受控联调目录运行，先设置环境变量，私有文件使用一次后销毁。生产中将这些值绑定到当前浏览器的服务端会话，设置短期过期时间。
-
-```js
-import { randomBytes, createHash } from 'node:crypto'
-import { writeFileSync } from 'node:fs'
-
-const { AUTH, CLIENT_ID, REDIRECT_URI } = process.env
-const random = () => randomBytes(32).toString('base64url')
-const state = random(), nonce = random(), verifier = random()
-const challenge = createHash('sha256').update(verifier).digest('base64url')
-writeFileSync('transaction.json', JSON.stringify({ state, nonce, verifier }),
-  { mode: 0o600, flag: 'wx' })
-const url = new URL(AUTH + '/oauth2/authorize')
-url.search = new URLSearchParams({
-  response_type: 'code', client_id: CLIENT_ID, redirect_uri: REDIRECT_URI,
-  scope: 'openid profile email', state, nonce,
-  code_challenge: challenge, code_challenge_method: 'S256'
-})
-console.log(url.href)
-```
-
-执行 `node start.mjs`，用浏览器打开输出地址。`scope` 为空格分隔的已注册权限，按需删减。仅 OAuth 场景可去掉 `openid` 和 `nonce`。需要明确授权确认时加 `prompt=consent`，当前客户端仓库仅在此值下要求同意。`prompt=none` 不能保证匿名访问会成功。
-
-## 2. 处理回调
-
-成功后浏览器进入类似 `https://app.example.com/callback?code=CODE&state=STATE` 的地址。回调处理顺序如下。
-
-1. 取出当前浏览器的事务，拒绝缺失、重复、过期或不匹配的 `state`。处理一次后关闭该事务。
-2. 若收到 `error` 则结束并显示可读错误。Atlas 部分异常会跳转到 UI 的 `/500` 页面。用户取消后重新发起新事务。
-3. 要求恰好一个 `code`，取出同一事务的 `verifier`。后端完成换码后立即跳到不带凭据的业务页面。
-
-## 3. 在应用后端换码
-
-联调时将校验后的授权码放入 `CODE`，将本次 `transaction.json` 中的 verifier 放入 `VERIFIER`。
+## 1. 浏览器请求授权 {/* #authorize */}
 
 ```bash
-curl -fsS -u "$CLIENT_ID:$CLIENT_SECRET" "$AUTH/oauth2/token" \
-  -d grant_type=authorization_code \
+curl -iG "$AUTH/oauth2/authorize" -H 'Accept: text/html' \
+  --data-urlencode 'response_type=code' \
+  --data-urlencode "client_id=$CLIENT_ID" \
+  --data-urlencode "redirect_uri=$REDIRECT_URI" \
+  --data-urlencode 'scope=profile' \
+  --data-urlencode "state=$STATE" \
+  --data-urlencode "code_challenge=$CHALLENGE" \
+  --data-urlencode 'code_challenge_method=S256'
+```
+
+| 查询参数 | 本例取值与含义 |
+| --- | --- |
+| `response_type` | 固定 `code`，要求返回授权码 |
+| `client_id` | Atlas 分配给应用的标识 |
+| `redirect_uri` | 应用接收授权结果的完整地址，含协议、端口、路径和原查询串 |
+| `scope` | [请求的权限](/docs/oauth2#scope)，本例读取个人资料 |
+| `state` | 应用生成的一次性随机值 |
+| `code_challenge` | [PKCE](/docs/oauth2#pkce) 挑战值 |
+| `code_challenge_method` | 固定 `S256` |
+
+Atlas 按需将浏览器引导到登录或同意页。完成后通过 HTTP 重定向回到应用，此时还没有访问令牌。
+
+## 2. 后端接收回调 {/* #callback */}
+
+```http
+HTTP/1.1 302 Found
+Location: https://app.example.com/callback?code=example-code&state=example-state
+```
+
+从浏览器对回调地址的 GET 请求中读取查询参数。先校验 `state`，遇到 [error](/docs/oauth2#errors) 就停止。成功时将一次性授权码 `code` 作为 `CODE`，取出同一会话的 `VERIFIER`。
+
+## 3. 后端换取令牌 {/* #token */}
+
+```bash
+curl -sS -u "$CLIENT_ID:$CLIENT_SECRET" "$AUTH/oauth2/token" \
+  -d 'grant_type=authorization_code' \
   --data-urlencode "code=$CODE" \
   --data-urlencode "redirect_uri=$REDIRECT_URI" \
   --data-urlencode "code_verifier=$VERIFIER"
 ```
 
-请求体为 `application/x-www-form-urlencoded`。如使用 `client_secret_post`，移除 `-u`，在表单中提交 `client_id`、`client_secret`。
+| 位置 | 参数 | 含义 |
+| --- | --- | --- |
+| HTTP Basic | `-u` | 应用标识和密钥，用来认证应用 |
+| 表单 | `grant_type` | 固定 `authorization_code`，用授权码换令牌 |
+| 表单 | `code` | 回调中的授权码，只提交一次 |
+| 表单 | `redirect_uri` | 第 1 步的原始地址，不附加 `code` 或 `state` |
+| 表单 | `code_verifier` | 生成挑战值时保存的原文 |
+
+Atlas 直接返回 JSON。使用 `client_secret_post` 时移除 `-u`，改在表单中传 `client_id` 和 `client_secret`，两种方式只选一种。
 
 ```json
 {
   "access_token": "<access-token>",
-  "token_type": "token",
-  "expires_in": 86400,
-  "scope": "openid profile email",
-  "refresh_token": "<refresh-token>",
-  "id_token": "<id-token>"
+  "token_type": "Bearer",
+  "expires_in": 3600,
+  "scope": "profile",
+  "refresh_token": "<refresh-token>"
 }
 ```
 
-`refresh_token` 和 `id_token` 均按实际响应处理。Atlas 当前将 `token_type` 写为 `token`。访问 Atlas 的 OAuth 资源时按此方案传递，不要让 SDK 自动改写为 Bearer。若依赖用户身份，先完成 [ID Token 验证](/docs/oauth2/oidc)。
+`access_token` 用于请求资源，`token_type` 表示令牌类型，`expires_in` 是剩余有效秒数，`scope` 是实际授予的权限。`refresh_token` 仅在签发时出现。
+
+## 4. 后端读取资料 {/* #resource */}
+
+将 `access_token` 保存为 `ACCESS_TOKEN`。Atlas 这个接口要求 `profile` 权限，Authorization 请求头使用 **`token` 前缀**。
 
 ```bash
-curl -fsS -H "Authorization: token $ACCESS_TOKEN" "$AUTH/userinfo"
+curl -sS "$AUTH/oauth2/v1/userinfo" -H "Authorization: token $ACCESS_TOKEN"
 ```
 
-## 4. 刷新、检查与撤销
+```json
+{"code":0,"data":{"sub":"10001","preferred_username":"demo","name":"示例用户"}}
+```
+
+`code=0` 表示成功，资料在 `data` 中。OIDC 的 [UserInfo](/docs/oauth2/oidc#userinfo) 直接返回资料对象。
+
+## 5. 按需管理令牌 {/* #refresh */}
+
+以下请求都由应用后端发出，不触发页面跳转。
+
+**刷新**。收到刷新令牌后，将它作为 `REFRESH_TOKEN`，用 `grant_type=refresh_token` 请求新的访问令牌。响应格式同第 3 步，若返回新的刷新令牌则替换旧值。
 
 ```bash
-curl -fsS -u "$CLIENT_ID:$CLIENT_SECRET" "$AUTH/oauth2/token" \
-  -d grant_type=refresh_token --data-urlencode "refresh_token=$REFRESH_TOKEN"
+curl -sS -u "$CLIENT_ID:$CLIENT_SECRET" "$AUTH/oauth2/token" \
+  -d 'grant_type=refresh_token' --data-urlencode "refresh_token=$REFRESH_TOKEN"
+```
 
-curl -fsS -u "$CLIENT_ID:$CLIENT_SECRET" "$AUTH/oauth2/introspect" \
+**查询状态**。`token` 是待查令牌。返回 JSON，`active` 为 `true` 表示有效，`false` 时停止使用。
+
+```bash
+curl -sS -u "$CLIENT_ID:$CLIENT_SECRET" "$AUTH/oauth2/introspect" \
   --data-urlencode "token=$ACCESS_TOKEN"
-
-curl -fsS -u "$CLIENT_ID:$CLIENT_SECRET" "$AUTH/oauth2/revoke" \
-  -d token_type_hint=refresh_token --data-urlencode "token=$REFRESH_TOKEN"
 ```
 
-每个用户会话串行刷新，返回新刷新令牌时原子替换。Atlas 新建客户端默认允许复用 OAuth 刷新令牌。撤销时明确要处理哪一个令牌，并清理应用自己的会话。仅离线验证 JWT 的资源服务不会自动获知所有撤销事件。Atlas 控制台自身的 `/refreshToken` 是另一套登录会话接口。
+**撤销**。`token` 是待撤销的令牌。成功通常返回 HTTP 200 和空响应体。退出应用时还需清除本地会话。
 
-## 联调检查
-
-| 症状 | 检查点 |
-| --- | --- |
-| `invalid_client` | 密钥、认证方式、客户端状态，是否重复提交 Basic 和表单凭据 |
-| `invalid_grant` | code 是否已兑换或过期、redirect_uri 是否与首跳完全相同、verifier 是否来自同一事务 |
-| `invalid_scope` | 是否申请了未注册权限、是否把空格编码成了字面量 `%20` |
-| 浏览器一直回到登录页 | 检查 UI 与 AUTH 的外部 URL、Cookie 及反向代理，确认用户完成了 MFA |
-| UserInfo 返回 401 | 核对令牌种类、请求头前缀、网关路径和有效期 |
+```bash
+curl -i -u "$CLIENT_ID:$CLIENT_SECRET" "$AUTH/oauth2/revoke" \
+  --data-urlencode "token=$REFRESH_TOKEN"
+```

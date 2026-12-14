@@ -1,57 +1,52 @@
 ---
-title: Atlas 作为 OAuth 授权服务器
-sidebar_position: 1
+title: PKCE、权限与回调参数
 ---
 
-业务应用向 Atlas 注册客户端，用户在 Atlas 完成认证。应用凭授权码换取访问令牌，再以令牌访问允许的资源。若目标是识别登录用户，应同时申请 `openid` 并验证 [OIDC ID Token](/docs/oauth2/oidc)。
+[OIDC](/docs/oauth2/oidc)、[OAuth 2.0 授权码](/docs/oauth2/authorization-code)和[扫码登录](/docs/oauth2/qr-code-login)共用以下参数。先设置 [curl 环境变量](/docs/start#curl)。
 
-## 先选授权流程
+## 每次请求生成新参数 {/* #pkce */}
 
-| 使用场景 | 授权方式 | 需要保管的值 |
-| --- | --- | --- |
-| 有浏览器及后端的 Web 应用 | [授权码 + PKCE](/docs/oauth2/authorization-code) | 后端保管密钥，登录事务保存 state、verifier 和 nonce |
-| 电视、终端等输入受限设备 | [设备码](/docs/oauth2/device-code) | 设备本地短期保存 device_code |
-| Atlas 登录页由另一设备确认 | [扫码登录](/docs/oauth2/qr-code-login) | 发起端保存 state、verifier，扫码端使用自己的会话 |
-| Atlas 要使用外部 OAuth 身份源 | [Atlas 作为客户端](/docs/oauth2/client) | 上游客户端配置由 Atlas 管理 |
-
-当前控制台注册逻辑提供授权码、刷新令牌和可选设备码。不要根据 Spring 框架支持的全部类型推断已开放密码、隐式、客户端凭据等授权方式。
-
-## 注册客户端
-
-在项目的应用下选择 OAuth2 客户端。也可按[接入指南](/docs/start)约定使用管理会话提交以下配置。
+PKCE 将授权请求和换码请求绑定。Atlas 要求使用 PKCE 的应用必须在第一次跳转前生成原文 `code_verifier`。以下命令在应用后端执行一次，依赖 OpenSSL。
 
 ```bash
-curl -fsS -b "$COOKIE_FILE" -H 'Content-Type: application/json' \
-  "$AUTH/$PROJECT/$APP_ID/oauth2/save" -d '{
-    "clientName": "采购门户",
-    "redirectUri": ["https://app.example.com/callback"],
-    "scopes": ["openid", "profile", "email"],
-    "allowDeviceFlow": false,
-    "description": "采购门户生产环境"
-  }'
+STATE=$(openssl rand -hex 32)
+NONCE=$(openssl rand -hex 32)
+VERIFIER=$(openssl rand -hex 32)
+CHALLENGE=$(printf '%s' "$VERIFIER" | openssl dgst -sha256 -binary | openssl base64 -A | tr '+/' '-_' | tr -d '=')
 ```
 
-`clientName`、`redirectUri` 和 `scopes` 必填。每个回调单独注册，避免通配符及片段。`allowDeviceFlow` 仅为使用设备码的应用开启。`jwksUri` 为可选客户端公钥地址，不能代替 Atlas 的签名公钥地址。保存响应中的客户端记录 ID 用于管理，`clientId` 用于协议请求，`clientSecret` 仅交给受信任的后端。
-
-创建流程要求 PKCE，允许 `client_secret_basic` 和 `client_secret_post`。单次请求只选一种。示例用 HTTP Basic。生产密钥从密钥存储注入，不要把客户端密钥放入 SPA、移动端安装包或终端脚本。纯浏览器应用可由自己的后端代理换码。
-
-## 端点与默认期限
-
-以下路径均相对于 `AUTH`。以当前客户端配置、发现文档及返回的 `expires_in` 为准。
-
-| 请求 | 用途 | 当前新建客户端默认值 |
+| 参数 | 作用 | 传给 Atlas 的时机 |
 | --- | --- | --- |
-| `GET /oauth2/authorize` | 浏览器授权 | 授权码 5 分钟，一次性 |
-| `POST /oauth2/token` | 表单换码、刷新、设备轮询 | 访问令牌 1 天，刷新令牌 7 天 |
-| `POST /oauth2/device_authorization` | 申请设备码 | 5 分钟 |
-| `GET /oauth2/jwks` | 读取公钥 | 按 kid 查找并处理轮换 |
-| `POST /oauth2/introspect` | 客户端查询令牌状态 | 查看 `active` |
-| `POST /oauth2/revoke` | 客户端撤销令牌 | 用原客户端认证，提交 `token` |
+| `state` | 将回调关联到发起请求的浏览器会话，防止登录请求被替换 | 授权或申请二维码时发送，回调时逐字比较 |
+| `nonce` | 将 ID Token 关联到本次认证 | 普通 OIDC 授权时发送，验签后比较。扫码使用[单独的计算方式](/docs/oauth2/qr-code-login#finish) |
+| `code_verifier` | 43 至 128 个 URL 非保留字符组成的随机原文，上例生成 64 个十六进制字符 | 仅在换码时发送原文 |
+| `code_challenge` | 对原文做 SHA-256，再对摘要字节做无填充 Base64URL 编码 | 授权或申请二维码时发送 |
+| `code_challenge_method` | 指定上面的计算方法 | 与挑战值一起传 `S256` |
 
-## 轮换客户端密钥
+按浏览器会话和 `state` 短期保存原文、回调地址和需要的 `nonce`。多标签页分别保存。回调校验通过后一次性取出这组值，不能在换码前重新生成。
 
-1. 通过 `POST /{projectCode}/{applicationId}/oauth2/{id}/secret` 新增密钥。当前最多允许两把有效密钥。
-2. 将新密钥部署到应用服务端。用新的授权事务完成一次换码和资源请求。
-3. 确认所有实例切换完成后，通过 `DELETE /{projectCode}/{applicationId}/oauth2/{id}/secret/{clientSecretId}` 删除旧密钥。系统会保留至少一把有效密钥。
+## 选择 scope {/* #scope */}
 
-客户端不可用时先检查项目是否归档、应用关联和密钥有效期。删除客户端会清理相关授权记录，不能用来替代密钥轮换。
+`scope` 是用空格分隔的权限列表，只申请应用获准且确实需要的项。
+
+| 值 | 用途 |
+| --- | --- |
+| `openid` | 启用 OIDC，登录时必带，返回 ID Token |
+| `profile` | 获取姓名 `name`、头像 `picture` |
+| `email` | 获取邮箱 `email` 和验证标志 `email_verified` |
+| `phone` | 获取手机号 `phone_number` 和验证标志 `phone_number_verified` |
+
+用户信息中的 `sub` 是用户标识，`preferred_username` 是用户名。资料可能为空。不要把邮箱、用户名当成永久账号标识。
+
+## 回调与换码失败 {/* #errors */}
+
+| 现象 | 应用如何处理 |
+| --- | --- |
+| Atlas 显示错误，未回跳 | 检查 `client_id` 和 `redirect_uri`。不可信的回调地址可能不会收到任何请求 |
+| 回调 `state` 缺失、不匹配或已使用 | 立即终止，丢弃授权码，重新发起 |
+| 回调带 `error=access_denied` | 用户拒绝授权，结束本次流程 |
+| `invalid_scope` | 核对权限和空格编码 |
+| `invalid_client` | 检查应用凭据和认证方式 |
+| `invalid_grant` | 核对原回调地址和 verifier，授权码过期或用过时重新授权 |
+
+授权错误可能出现在回调查询串中。令牌端点失败时返回 JSON，例如 `{"error":"invalid_grant"}`。可选的 `error_description` 用于排查，不要记录完整回调 URL、密钥或令牌。

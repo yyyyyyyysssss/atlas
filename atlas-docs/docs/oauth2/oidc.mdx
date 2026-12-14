@@ -1,75 +1,131 @@
 ---
-title: Atlas 作为 OIDC 提供方
-sidebar_position: 4
+title: OIDC 登录
 ---
 
-OIDC 在授权码流程上增加可验证的身份信息。Atlas 是 OpenID Provider（OP），使用登录结果的应用是 Relying Party（RP）。如果 Atlas 接入其他 OP，请转到 [Atlas 作为 RP](/docs/oauth2/oidc-client)。
+```mermaid
+sequenceDiagram
+    participant B as 浏览器
+    participant C as 应用后端
+    participant A as Atlas
+    C->>A: 获取发现文档和签名公钥
+    B->>C: 点击登录
+    C-->>B: 保存登录参数，重定向到授权端点
+    B->>A: 请求 openid，完成登录
+    A-->>B: 重定向到应用回调地址
+    B->>C: code 和 state
+    C->>A: 用 code 和 verifier 换令牌
+    A-->>C: ID Token 和 Access Token
+    C->>C: 验签并校验身份
+    C-->>B: 设置应用会话，跳回业务页面
+```
 
-## 1. 注册与发现
+你的应用负责接收回调、验证 ID Token 和创建会话。用户只在 Atlas 输入登录凭据。先设置 [curl 环境变量](/docs/start#curl)。
 
-按[客户端注册](/docs/oauth2)配置业务回调和 `openid`。把 Atlas 网关公开地址设置为可信发行方，包含 `/api/auth` 前缀。由应用后端获取发现文档。
+## 1. 后端获取端点和公钥
 
 ```bash
 curl -fsS "$AUTH/.well-known/openid-configuration"
-curl -fsS "$AUTH/oauth2/jwks"
 ```
 
-| 发现字段 | 使用方式 |
-| --- | --- |
-| `issuer` | 与预设的 `AUTH` 和 ID Token 的 `iss` 逐字比较 |
-| `authorization_endpoint`、`token_endpoint` | 浏览器发起授权、应用后端换码 |
-| `jwks_uri` | 获取验证签名的公开密钥。仅使用可信发现文档给出的地址 |
-| `userinfo_endpoint` | 用访问令牌读取主体资料 |
-| `scopes_supported`、`id_token_signing_alg_values_supported` | 与应用的允许范围和算法策略取交集 |
-
-如果返回内部主机或少了网关前缀，先检查 `security.issuer-url` 与代理配置。不要靠忽略 issuer 差异继续登录。
-
-## 2. 发起身份认证
-
-使用[完整授权码示例](/docs/oauth2/authorization-code)。本次请求至少包含 `response_type=code`、`scope=openid`、`client_id`、`redirect_uri`、`state`、随机 `nonce` 和 S256 PKCE 参数。分别保存 state、nonce 和 verifier。回调先校验 state，然后换码，从响应中取出 `id_token`。
-
-| 数据 | 用途 | 不可替代 |
-| --- | --- | --- |
-| 授权码 | 一次性换取令牌 | 本地登录会话 |
-| ID Token | 通过验证后向指定 RP 证明身份 | API 访问令牌 |
-| Access Token | 访问允许的资源 | 已完成 MFA 的证据 |
-| Refresh Token | 向 Token 端点换取新令牌 | 用户最近一次主动验证 |
-
-## 3. 验证 ID Token
-
-使用维护中的 OIDC 客户端库并遵守 [OIDC Core 的验证规则](https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation)。以下顺序也适合作为代码审查清单。
-
-1. 从预先信任的 issuer 发现 JWKS，按 `kid` 选公钥。限制签名算法，拒绝无签名或无法验证的令牌。找不到新 kid 时刷新缓存一次，仍失败则拒绝。
-2. 检查 `iss`、`aud`、有效期 `exp` 和签发时间 `iat`。多受众时按协议检查 `azp`。请求发送了 nonce 时必须与本次保存值一致。
-3. 检查 `sub` 非空。以发行方与主体组成稳定账号键。按应用要求评估 `auth_time` 和 `acr`。成功后关闭登录事务，建立应用自己的会话。
-4. 如读取 UserInfo，要求其 `sub` 与 ID Token 相同。出现不一致时中止登录并排查令牌串用。
-
-## 4. 获取用户资料
-
-```bash
-curl -fsS -H "Authorization: token $ACCESS_TOKEN" "$AUTH/userinfo"
-```
+无需参数，返回 JSON。以下只列出登录需要的字段。
 
 ```json
 {
-  "sub": "10001",
-  "preferred_username": "demo",
-  "name": "示例用户",
-  "email": "demo@example.com",
-  "email_verified": true
+  "issuer": "https://login.example.com/api/auth",
+  "authorization_endpoint": "https://login.example.com/api/auth/oauth2/authorize",
+  "token_endpoint": "https://login.example.com/api/auth/oauth2/token",
+  "jwks_uri": "https://login.example.com/api/auth/oauth2/jwks",
+  "userinfo_endpoint": "https://login.example.com/api/auth/userinfo"
 }
 ```
 
-标准 `/userinfo` 返回协议对象。Atlas 另提供 `/oauth2/v1/userinfo`，它通过业务响应包装字段，且受网关策略约束。请勿把 `/oauth2/userinfo` 当作这两个端点的别名。字段范围见 [Scope](/docs/oauth2/concepts/scope)。部分 SDK 默认使用 Bearer，联调时确认 Atlas 资源实际收到 `Authorization: token …`。
+先确认 `issuer` 与预设的 `AUTH` 完全一致。后续授权、换码、取公钥和读取资料分别使用发现文档中的地址。以下示例沿用上面的路径。
 
-## 5. 认证等级与退出
+```bash
+curl -fsS "$AUTH/oauth2/jwks"
+```
 
-授权记录带有匹配的认证快照时，ID Token 可包含以下声明。旧会话缺少等级不能视作已完成 MFA。
+返回 JSON 对象，`keys` 数组包含验签公钥。可交给 OIDC 库缓存，遇到未知 `kid` 时重新获取。
 
-| 声明 | 示例 | 含义 |
-| --- | --- | --- |
-| `acr` | `urn:atlas:acr:medium` | Atlas 自定义等级，后缀为 `low`、`medium` 或 `high` |
-| `amr` | `["pwd","mfa","otp"]` | 记录的认证方式，部分标识由 Atlas 定义 |
-| `auth_time` | `1797213600` | 完成原始认证的 Unix 秒数，刷新和扫码确认不重置 |
+## 2. 浏览器跳转登录
 
-接入应用自行确定可信等级及最长时效。退出时先销毁应用会话，再按需撤销令牌。如需 OP 退出，请核对部署实际发现的 `end_session_endpoint` 及登记的退出回调。Atlas 的 `GET /oauth2/oidc/logout?state=…` 当前仅返回业务成功结果，不应作为已经注销所有会话的依据。
+每次登录前由后端[生成并保存 state、nonce 和 PKCE 参数](/docs/oauth2#pkce)，让浏览器打开以下 GET 请求对应的地址。
+
+```bash
+curl -iG "$AUTH/oauth2/authorize" -H 'Accept: text/html' \
+  -d 'response_type=code' \
+  --data-urlencode "client_id=$CLIENT_ID" \
+  --data-urlencode "redirect_uri=$REDIRECT_URI" \
+  --data-urlencode 'scope=openid profile' \
+  --data-urlencode "state=$STATE" \
+  --data-urlencode "nonce=$NONCE" \
+  --data-urlencode "code_challenge=$CHALLENGE" \
+  -d 'code_challenge_method=S256'
+```
+
+| 查询参数 | 含义 |
+| --- | --- |
+| `response_type` | 固定 `code`，通过授权码回调 |
+| `client_id` | 应用标识 |
+| `redirect_uri` | 应用回调地址，必须与 Atlas 允许的地址一致 |
+| `scope` | 必须包含 `openid`，需要姓名和头像时加 `profile`，其他值见 [scope](/docs/oauth2#scope) |
+| `state` | 用于校验浏览器回调的一次性随机值 |
+| `nonce` | 独立随机值，稍后与 ID Token 中的同名字段比较 |
+| `code_challenge` | 由本次 `code_verifier` 计算出的挑战值 |
+| `code_challenge_method` | 固定 `S256` |
+
+已有有效会话时可能直接回跳。否则用户先在 Atlas 登录并按提示完成授权。成功后浏览器收到重定向，例如：
+
+```http
+HTTP/1.1 302 Found
+Location: https://app.example.com/callback?code=example-code&state=example-state
+```
+
+## 3. 后端处理回调并换码 {/* #exchange */}
+
+校验回调 `state` 与当前浏览器会话中保存的值一致，拒绝重复回调。若有 [error](/docs/oauth2#errors) 或缺少 `code`，结束登录。将 `code` 存为 `CODE`。
+
+```bash
+curl -sS -u "$CLIENT_ID:$CLIENT_SECRET" "$AUTH/oauth2/token" \
+  -d 'grant_type=authorization_code' \
+  --data-urlencode "code=$CODE" \
+  --data-urlencode "redirect_uri=$REDIRECT_URI" \
+  --data-urlencode "code_verifier=$VERIFIER"
+```
+
+`-u` 通过 HTTP Basic 提交应用标识和密钥。表单 `grant_type` 固定为 `authorization_code`，`code` 是一次性授权码，`redirect_uri` 与发起时一致，`code_verifier` 是原始随机串。后端收到 JSON，无浏览器跳转。
+
+```json
+{
+  "id_token": "<signed-jwt>",
+  "access_token": "<access-token>",
+  "token_type": "Bearer",
+  "scope": "openid profile",
+  "expires_in": 3600
+}
+```
+
+`id_token` 是 Atlas 签发的身份凭据。`access_token` 用来调用资源接口，其类型、实际权限和有效秒数分别见 `token_type`、`scope`、`expires_in`。若返回 `refresh_token`，可按需[刷新令牌](/docs/oauth2/authorization-code#refresh)。
+
+## 4. 验证身份并建立会话 {/* #verify */}
+
+使用 OIDC 库验证 `id_token`，任何一项失败都终止登录。
+
+1. 用可信 `jwks_uri` 的公钥和允许的签名算法验签。
+2. 发行方 `iss` 必须等于预设 `AUTH`，受众 `aud` 必须包含 `CLIENT_ID`。多受众时要求 `azp` 指向本应用。
+3. 检查过期时间 `exp`、签发时间 `iat`，以及存在时的生效时间 `nbf`。本次请求发送过 `nonce` 时必须逐字匹配。
+4. 确认用户标识 `sub` 非空。用 `iss` 和 `sub` 的组合关联本地账号，创建应用会话。将浏览器重定向到不带授权码的业务页面。
+
+## 5. 按需读取用户资料 {/* #userinfo */}
+
+用 `access_token` 作为 `ACCESS_TOKEN`。Atlas 要求请求头使用 `token` 前缀，使用 SDK 时检查它发出的请求头。
+
+```bash
+curl -sS "$AUTH/userinfo" -H "Authorization: token $ACCESS_TOKEN"
+```
+
+```json
+{"sub":"10001","preferred_username":"demo","name":"示例用户","picture":"https://app.example.com/avatar.png"}
+```
+
+直接读取 JSON 对象，确认 `sub` 与已验证的 ID Token 一致后再使用资料。可用字段取决于[授权范围](/docs/oauth2#scope)。

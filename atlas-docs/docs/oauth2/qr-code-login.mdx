@@ -1,115 +1,99 @@
 ---
-title: 跨设备扫码登录
-sidebar_position: 7
+title: 扫码登录
 ---
-
-这里描述 Atlas 自有登录页的跨设备流程。发起端持有 PKCE verifier，扫码端证明用户身份，二者只通过短期场景凭证关联。第三方电视或输入受限客户端优先考虑[标准设备码](/docs/oauth2/device-code)。
-
-## 接入前配置
-
-地址前缀见[接入指南](/docs/start#地址约定)。以下示例使用内置身份源标识 `atlas`。用户在电脑上的登录目标和手机上的确认页各自独立，调试时应分别记录。
-
-| 配置位置 | 如何填写 |
-| --- | --- |
-| [应用客户端](/docs/oauth2) | 注册完整回调 `https://login.example.com/oauth2/callback/atlas`，允许 `openid` 及实际需要的权限。保存客户端 ID 和密钥 |
-| [Atlas 的 OAUTH2 配置](/docs/oauth2/client) | `qrScan.url` 位于 `endpoints` 下，指向 `AUTH/oauth2/qr/ticket`，方法为 GET。启用 PKCE，`redirectUrl` 填 `/oauth2/callback/atlas` |
-| [Atlas 的 OIDC 配置](/docs/oauth2/oidc-client) | `issuerUrl` 指向公开的 `AUTH`，客户端、回调和权限与上一步一致。手机确认后由这个配置生成授权地址 |
-| UI 与网关 | `security.ui-url` 应为手机能打开的站点。手机上的 `localhost` 指向手机本身，双机测试使用两端均可访问的 HTTPS 域名 |
-
-## 双端时序
 
 ```mermaid
 sequenceDiagram
-    participant D as 电脑登录页
-    participant A as Atlas 认证服务
-    participant M as 手机确认页
-    D->>A: 创建登录事务并提交 PKCE 挑战
-    A-->>D: sceneId、qrUrl 和有效期
-    D-->>M: 用户扫描屏幕上的二维码
-    opt 手机没有有效会话
-        M->>A: 登录并按需完成 MFA
-        A-->>M: 返回本次扫码确认页
+    participant B as 电脑浏览器
+    participant C as 应用后端
+    participant A as Atlas
+    participant M as 手机
+    B->>C: 选择扫码登录
+    C->>A: GET /oauth2/qr/ticket
+    A-->>C: sceneId、qrUrl 和有效期
+    C-->>B: 展示 qrUrl 对应的二维码
+    M->>A: 扫码打开 Atlas 页面，登录并确认
+    loop 等待确认
+        C->>A: GET /oauth2/qr/status
+        A-->>C: status，确认后附 authorizeUrl
     end
-    M->>A: 报告已扫码
-    D->>A: 轮询场景状态
-    A-->>D: SCANNED
-    M->>A: 用户确认授权
-    D->>A: 轮询场景状态
-    A-->>D: CONFIRMED 和 authorizeUrl
-    D->>A: 浏览器导航到授权地址
-    A-->>D: 回调携带 code 和 state
-    D->>A: 提交 code、state 和原始 verifier
-    A-->>D: 返回电脑端登录结果
+    C-->>B: 通知浏览器跳转到 authorizeUrl
+    B->>A: 打开一次性授权地址
+    A-->>B: 重定向到应用回调地址
+    B->>C: code 和 state
+    C->>A: 换取令牌
+    A-->>C: ID Token 和 Access Token
 ```
 
-## 发起端准备
+适用于能接收 OIDC 回调的电脑网页。手机使用 Atlas 提供的确认页。先确认所在环境已启用 Atlas 扫码登录，再设置[环境变量](/docs/start#curl)并[生成 state 和 PKCE 参数](/docs/oauth2#pkce)。
 
-1. 配好 [Atlas 自身客户端](/docs/oauth2/client)和同名 OIDC 身份源。请求 `GET /thirdParty/qrScanUrl/atlas?targetUrl=%2F`，保存 `state` 和 `authorizeUrl`。
-2. 根据 `isPKCERequired` 生成 verifier 和 S256 challenge，按 state 保存 verifier。把 challenge 和方法附加到返回的票据地址，发起 GET。使用返回的地址能保留 Atlas 服务端的登录事务。
-3. `GET /oauth2/qr/ticket` 接收 `client_id`、`redirect_uri`、`scope`、`state` 及相应的 `code_challenge`、`code_challenge_method`。回调与权限会按注册配置校验。读取业务数据并将 `qrUrl` 原样编码为二维码。
+## 1. 应用后端申请二维码
+
+```bash
+curl -sSG "$AUTH/oauth2/qr/ticket" \
+  --data-urlencode "client_id=$CLIENT_ID" \
+  --data-urlencode "redirect_uri=$REDIRECT_URI" \
+  --data-urlencode 'scope=openid profile' \
+  --data-urlencode "state=$STATE" \
+  --data-urlencode "code_challenge=$CHALLENGE" \
+  -d 'code_challenge_method=S256'
+```
+
+| 查询参数 | 含义 |
+| --- | --- |
+| `client_id` | 必填，电脑端应用标识 |
+| `redirect_uri` | 必填，电脑浏览器回到应用的地址 |
+| `scope` | 必填，本例用 `openid` 登录并用 `profile` 读取资料 |
+| `state` | 必填，每次生成二维码都用新的随机值 |
+| `code_challenge` | 启用 PKCE 时必传，原文由电脑端应用保留 |
+| `code_challenge_method` | 挑战值的计算方法，显式传 `S256` |
+
+返回 JSON，示例省略展示参数。两个扫码接口都先检查 `code=0` 再读取 `data`。失败时查看 `message`，用 `requestId` 协助排查。
 
 ```json
 {
-  "sceneId": "<scene>",
-  "qrUrl": "https://login.example.com/oauth2/qr/scan?scene_id=<scene>&client_name=demo",
-  "expireSeconds": 300
+  "code": 0,
+  "data": {
+    "sceneId": "example-scene",
+    "qrUrl": "https://login.example.com/oauth2/qr/scan?scene_id=example-scene&client_name=demo",
+    "expireSeconds": 300
+  }
 }
 ```
 
-上例省略了图标、权限和回调等展示参数。不要把 verifier 或访问令牌放进二维码。
+把 `sceneId` 作为 `SCENE_ID` 与当前会话关联。把返回的完整 `qrUrl` 编成二维码，按 `expireSeconds` 秒倒计时。手机扫码后由 Atlas 页面处理登录和确认，业务应用无需调用手机端接口。
 
-### 区分三个地址
+## 2. 查询扫码状态
 
-| 返回位置 | 字段 | 使用方 |
-| --- | --- | --- |
-| `qrScanUrl` | `authorizeUrl` | 电脑通过 HTTP GET 获取二维码票据，按需附加 PKCE 参数 |
-| `ticket` | `qrUrl` | 电脑生成二维码，由手机浏览器打开 |
-| `status` | `authorizeUrl` | 仅在 `CONFIRMED` 后由电脑浏览器整页打开一次 |
+建议每 2 秒查询一次。唯一必填参数 `sceneId` 是上一步的场景标识，注意与二维码 URL 内的 `scene_id` 区分。
 
-两个同名的 `authorizeUrl` 用途不同。二维码中的参数叫 `scene_id`，调用扫码、确认和轮询 API 时使用 `sceneId`。下面的 JSON 示例均展示解包后的业务数据。
-
-## 扫码和确认
-
-| 角色 | 请求或操作 | 状态变化 |
-| --- | --- | --- |
-| 电脑 | 每 2 秒 `GET /oauth2/qr/status?sceneId=…` | `PENDING`，展示二维码 |
-| 手机 | 打开 UI 的 `/oauth2/qr/scan?scene_id=…`，未登录先登录并完成必要的 MFA | 登录后通过 `targetUrl` 返回原确认页 |
-| 手机 | `POST /oauth2/qr/scan?sceneId=…` | `SCANNED`，电脑显示等待确认 |
-| 手机 | 核对客户端和授权范围，点击同意，`POST /oauth2/qr/confirm?sceneId=…` | `CONFIRMED`，电脑移除二维码并显示跳转提示 |
-| 电脑 | 停止轮询，顶层导航到状态响应的 `authorizeUrl` | 进入标准授权码流程 |
-| 任一端 | 场景超时或已消费 | `EXPIRED`，从头创建新的登录事务 |
-
-### 手机端处理
-
-扫码页需要保留完整的路径和查询参数。若需要登录，将扫码页作为手机端的 `targetUrl`，通过[统一登录处理](/docs/authentication#处理登录结果)完成首次登录和 MFA，再返回扫码页。不要用电脑端的业务目标覆盖手机的确认页。
-
-`scan` 与 `confirm` 都使用 POST，`sceneId` 放在查询串中。用户核对当前账号、应用和权限后才调用 `confirm`，成功响应无需读取跳转地址。仅确认本人刚刚发起的登录。当前手机端取消按钮返回首页，不会向服务器发送取消事件，电脑端可能一直显示等待确认，直至过期或用户刷新二维码。
-
-### 电脑端处理
-
-轮询结果可能从 `PENDING` 直接变为 `CONFIRMED`。收到确认后立即停止轮询，在二维码区域显示“已确认，正在登录”，保持到页面跳转。不要重新显示可扫描的二维码。切换登录方式或刷新二维码时，停止旧轮询并忽略旧场景的迟到响应。
+```bash
+curl -sSG "$AUTH/oauth2/qr/status" --data-urlencode "sceneId=$SCENE_ID"
+```
 
 ```json
-{
-  "status": "CONFIRMED",
-  "authorizeUrl": "https://login.example.com/api/auth/oauth2/authorize?response_type=code&prompt=none&scene_id=<scene>&..."
-}
+{"code":0,"data":{"status":"CONFIRMED","authorizeUrl":"https://login.example.com/api/auth/oauth2/authorize?..."}}
 ```
 
-上例省略了部分参数。实际接入直接使用响应里的完整地址。在确认来源为配置的 Atlas 授权端点后，用 `window.location.assign(authorizeUrl)` 导航。不要用前端路由打开 API，也不要先用 fetch 访问再跳转。
+| `data.status` | 电脑端动作 |
+| --- | --- |
+| `PENDING` | 等待扫码 |
+| `SCANNED` | 显示等待手机确认，继续查询 |
+| `CONFIRMED` | 停止查询，移除二维码，立即执行第 3 步 |
+| `EXPIRED` | 场景已过期或被消费，重新申请 |
 
-## 回调与验证
+可能直接从等待扫码跳到确认。手机取消时可能没有状态变化。刷新二维码或离开页面时停止旧轮询，忽略旧场景的迟到结果。
 
-确认后场景只保留约 1 分钟。授权请求携带 `scene_id`、`prompt=none` 及原始授权参数。服务端核对客户端、回调、state、权限和 PKCE，仅允许成功消费凭证的请求继续。不要拼装或刷新旧授权地址。
+## 3. 电脑端完成 OIDC 登录 {/* #finish */}
 
-电脑回到 `UI/oauth2/callback/atlas` 后，校验 `state` 与本次登录事务一致。从同一标签页的 `sessionStorage` 按 `authorize_code_pkce_verifier:<state>` 取回 verifier。向 `GET /thirdParty/callback/atlas` 提交查询参数 `code`、`state`、`code_verifier`。完成后清理临时数据，按[身份源回调结果](/docs/providers#回调如何落到本地账号)处理登录，恢复电脑原始目标。
+状态接口只返回 JSON。检查 `authorizeUrl` 指向受信任的 Atlas 授权端点，再让电脑浏览器原样打开一次。确认后场景仅保留约 1 分钟。不要用 curl 预先访问这个一次性地址。
 
-扫码端的有效认证等级通过授权记录和 ID Token 传递。仅在主体匹配、认证足够新且等级达到要求时免重复验证。
+Atlas 将浏览器重定向至 `redirect_uri`，查询参数为 `code` 和 `state`，失败时可能包含 `error`。应用后端按 [OIDC 回调与换码](/docs/oauth2/oidc#exchange)提交原始 verifier。
 
-### 联调排错
+**扫码的 nonce 由 Atlas 生成**。用最初保存的 `state` 的 UTF-8 字节计算 SHA-256，取小写十六进制字符串，作为[验证 ID Token](/docs/oauth2/oidc#verify)时预期的 `nonce`。
 
-- 确认后首次跳转出现 404 时，在浏览器网络面板保留导航记录。先定位失败的一跳。`/api/auth/oauth2/authorize` 应进入网关，`/oauth2/callback/atlas` 应进入前端应用。前者检查公开地址、代理前缀和路由，后者检查静态站点的 SPA 回退配置。不要依赖刷新一次性授权地址完成登录。
-- 电脑端再次触发 MFA 时，核对手机账号、电脑端关联的用户、ID Token 和[认证等级继承窗口](/docs/authentication/mfa)。有效证明不足时按本地策略完成验证。
-- 手机 MFA 后跳错页时，检查进入登录页和 MFA 页的 `targetUrl` 是否保留完整查询串。
-- 首次授权失败时，检查授权地址是否被重复导航、state 是否过期、二维码是否被替换。轮询结果可直接从等待变成已确认。
-- 两端同一浏览器可能共享 Cookie。验收时用两个隔离的浏览器会话，分别覆盖已登录、需 MFA、重复确认和过期。
+```bash
+NONCE=$(printf '%s' "$STATE" | openssl dgst -sha256 -r | cut -d ' ' -f 1)
+```
+
+只有验证通过后才能创建电脑端会话。遇到 `invalid_scene_id` 时重新申请二维码。

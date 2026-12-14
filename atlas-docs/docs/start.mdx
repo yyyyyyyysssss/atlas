@@ -1,66 +1,31 @@
 ---
-title: Atlas 接入指南
-sidebar_position: 1
+title: 接入 Atlas
 ---
 
-先确认谁负责验证用户。业务系统信任 Atlas 时，在 Atlas 的项目下注册应用客户端。Atlas 需要让用户用另一套账号登录时，配置身份源。同一个部署可以同时承担这两个角色，注册信息需要分别维护。
+要让用户用 Atlas 账号登录你的 Web 应用，先看 **[OIDC 登录](/docs/oauth2/oidc)**。用户在 Atlas 完成认证，你的后端验证身份后创建自己的登录会话。
 
-## 选择接入方向
+## 根据应用选择流程
 
-| 需求 | Atlas 对外提供服务 | Atlas 使用上游身份源 |
+| 你的需求 | 接入指南 | 应用收到什么 |
 | --- | --- | --- |
-| 让应用取得 API 访问权限 | [OAuth 授权服务器](/docs/oauth2) | [OAuth 客户端](/docs/oauth2/client) |
-| 登录并获得可验证的身份 | [OIDC 提供方 OP](/docs/oauth2/oidc) | [OIDC 客户端 RP](/docs/oauth2/oidc-client) |
-| 企业系统交换签名 XML 断言 | [SAML IdP](/docs/saml2) | [SAML SP](/docs/saml2/client) |
-| 现有系统通过票据单点登录 | [CAS Server](/docs/cas) | [CAS Client](/docs/cas/client) |
+| 网站或 App 需要识别当前用户 | [OIDC 登录](/docs/oauth2/oidc) | 回调收到授权码，后端换取 ID Token |
+| 用户授权应用读取受保护的数据 | [OAuth 2.0 授权码](/docs/oauth2/authorization-code) | 后端换取 Access Token |
+| 已有企业系统支持 SAML SP | [SAML 2.0 单点登录](/docs/saml2) | ACS 接收 SAMLResponse |
+| 已有系统支持 CAS Client | [CAS 单点登录](/docs/cas) | 回调收到一次性票据，后端验票 |
+| 电脑展示二维码，手机确认登录 | [扫码登录](/docs/oauth2/qr-code-login) | 电脑获得授权地址，跳转后收到授权码 |
+| 电视、命令行等设备无法接收浏览器回调 | [设备码授权](/docs/oauth2/device-code) | 设备端轮询得到令牌 |
 
-新建 Web 应用需要登录时，优先阅读 [OIDC](/docs/oauth2/oidc) 和 [授权码 + PKCE](/docs/oauth2/authorization-code)。电视等输入受限设备可以使用[设备码](/docs/oauth2/device-code)。
+## 运行 curl 示例 {/* #curl */}
 
-## 扫码登录
-
-电脑展示二维码，用户在手机上验证身份并确认授权，电脑自动完成登录。接入时先[配置双端地址和客户端](/docs/oauth2/qr-code-login)，再按[扫码与确认流程](/docs/oauth2/qr-code-login#扫码和确认)联调。遇到确认后跳转失败或重复 MFA，查看[回调与验证](/docs/oauth2/qr-code-login#回调与验证)。
-
-## 其他登录方式
-
-自建 Atlas 登录页请从[登录状态与会话](/docs/authentication)开始，再选择[通行密钥](/docs/authentication/passkeys)、[客户端证书](/docs/authentication/certificate)、[Web3 钱包](/docs/authentication/wallet)或[多因素认证](/docs/authentication/mfa)。
-
-## 地址约定
-
-下文所有相对 API 路径均拼在 `AUTH` 后面。标记为 UI 的路径拼在 `UI` 后面。示例域名、应用标识和票据都是占位值。
+示例使用 Bash。把 `AUTH` 换成 Atlas 对外的认证服务地址，保留网关前缀，末尾不加斜杠。SAML 和 CAS 只需这一项。
 
 ```bash
 export AUTH='https://login.example.com/api/auth'
-export UI='https://login.example.com'
-export APP='https://app.example.com'
-export PROJECT='demo'
-export APP_ID='1001'
+export CLIENT_ID='your-client-id'
+export REDIRECT_URI='https://app.example.com/callback'
 ```
 
-| 地址 | 本地开发示例 | 用途 |
-| --- | --- | --- |
-| `AUTH` | `http://localhost:9090/api/auth` | 网关公开地址，对应 `security.issuer-url` |
-| `UI` | `http://localhost:3000` | 登录、同意、协议回调页面，对应 `security.ui-url` |
-| `APP` | `http://localhost:8080` | 你的应用，例如 OAuth 回调 `/callback` |
-| 认证服务内部地址 | `http://localhost:9096` | 网关去掉 `/api/auth` 后转发，外部接入方不应拼接该地址 |
-
-生产使用 HTTPS。代理、协议、端口、大小写、尾斜杠必须与注册信息一致。配置服务端回调时还要从容器内确认 DNS 和证书链。浏览器能访问的 `localhost` 在容器里通常指向容器自身。
-
-## 应用接入的最短路径
-
-1. 管理员在项目下建立应用，确认项目和应用可用。记录项目编码 `projectCode` 和应用 ID `applicationId`。
-2. 在应用下选择协议，新建客户端。下表中 `BASE` 为 `$AUTH/$PROJECT/$APP_ID`。管理接口要求已有登录态和对应项目权限。
-3. 把 Atlas 颁发的客户端标识、证书或登录地址配置到对端。保存对端的回调地址或服务标识。不要混用数据库记录 ID 和 OAuth `client_id`。
-4. 用新浏览器会话从业务应用发起一次登录，再测试已有登录态、用户拒绝、票据过期和重复回调。确认落地账号及权限符合预期。
-
-| 操作 | 路径 |
-| --- | --- |
-| 创建或更新 | `POST BASE/{oauth2、saml2 或 cas}/save`，新建省略 `id`，更新传记录 ID |
-| 查看列表 | `GET BASE/{协议}/page?pageNum=1&pageSize=10` |
-| 查看或删除单条 | `GET` 或 `DELETE BASE/{协议}/{id}`，删除前核对关联应用和环境 |
-
-## 识别响应
-
-- 控制台和账号接口通常返回统一业务响应。示例中的业务字段位于 `data`，应先检查业务结果。使用前端服务封装时通常已经解包。
-- OAuth Token、Discovery、JWKS、标准 UserInfo 直接返回协议 JSON。CAS 验票返回 XML。SAML 使用浏览器重定向或表单提交。证书下载按文件响应处理。
-- 重定向调试先看每一跳的状态码和 `Location`，再确认页面路由和 API 前缀。不要把返回登录 HTML 的请求当作 JSON 解析。
-- 排查问题时记录时间、客户端标识、协议、错误码和脱敏后的目标地址。禁止复制生产密钥、Cookie、授权码、带票据的 URL、完整断言或备份码到日志与工单。
+- OAuth 2.0、OIDC 和扫码使用分配给应用的 `CLIENT_ID` 和完整回调地址 `REDIRECT_URI`。设备码无需回调地址。
+- 示例用后端 HTTP Basic 认证。由密钥管理系统提供 `CLIENT_SECRET`，不要放入网页或设备安装包。其余大写变量从前一步响应或本次会话中取值。
+- **浏览器步骤**用 `curl -i` 查看首个响应。实际接入时让用户浏览器打开同一 URL，保留登录 Cookie，完成交互和跳转。
+- **后端步骤**直接读取响应体。`--data-urlencode` 会编码原始值，带 `-G` 时参数放在查询串中，否则以 POST 表单提交。不要预先编码。

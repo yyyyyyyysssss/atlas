@@ -1,22 +1,39 @@
 ---
-title: 设备码登录
-sidebar_position: 6
+title: 设备码授权
 ---
 
-电视或命令行设备向 Atlas 申请一对代码。用户在另一台设备输入短码并确认，原设备在后台轮询。整个流程无需在电视上输入账号密码。协议参数见 [RFC 8628](https://www.rfc-editor.org/rfc/rfc8628)。
+```mermaid
+sequenceDiagram
+    participant D as 设备
+    participant C as 应用后端
+    participant A as Atlas
+    participant B as 手机浏览器
+    D->>C: 请求登录
+    C->>A: POST /oauth2/device_authorization
+    A-->>C: 设备码、用户码和激活地址
+    C-->>D: 显示激活地址和用户码
+    B->>A: 打开激活地址，输入用户码并授权
+    loop 按返回间隔轮询
+        C->>A: POST /oauth2/token
+        A-->>C: 等待、拒绝、过期或令牌
+    end
+    C-->>D: 通知对应设备授权结果
+```
 
-## 1. 启用并申请
+适用于电视或命令行等无法接收浏览器回调的终端。示例使用已支持设备码授权的应用，后端保管密钥并把本次授权与发起设备绑定。先设置[环境变量](/docs/start#curl)。
 
-创建客户端时将 `allowDeviceFlow` 设为 `true`，确认设备码授权类型已登记。下例在可保管凭据的后端执行。公共设备不得内置机密，公开客户端应使用该部署已支持的客户端认证方式。
+## 1. 后端申请设备码
 
 ```bash
-curl -fsS -u "$CLIENT_ID:$CLIENT_SECRET" "$AUTH/oauth2/device_authorization" \
+curl -sS -u "$CLIENT_ID:$CLIENT_SECRET" "$AUTH/oauth2/device_authorization" \
   --data-urlencode 'scope=openid profile'
 ```
 
+`-u` 用应用标识和密钥进行 HTTP Basic 认证。表单 `scope` 填写[所需权限](/docs/oauth2#scope)，本例需要登录和个人资料。返回 JSON，无重定向。
+
 ```json
 {
-  "device_code": "<private-device-code>",
+  "device_code": "<device-code>",
   "user_code": "ABCD-EFGH",
   "verification_uri": "https://login.example.com/oauth2/activate",
   "expires_in": 300,
@@ -24,13 +41,22 @@ curl -fsS -u "$CLIENT_ID:$CLIENT_SECRET" "$AUTH/oauth2/device_authorization" \
 }
 ```
 
-`verification_uri_complete` 和 `interval` 可能省略。以服务端响应为准，未返回间隔时至少等待 5 秒。只向用户展示 verification URI、用户码和剩余时间。device_code 留在发起设备或代理后端。
+| 字段 | 如何使用 |
+| --- | --- |
+| `device_code` | 保存为 `DEVICE_CODE`，仅供后端轮询 |
+| `user_code` | 显示给用户的短码 |
+| `verification_uri` | 显示给用户的激活页地址 |
+| `verification_uri_complete` | 可选，已包含用户码的激活地址，可生成二维码 |
+| `expires_in` | 从签发起的有效秒数 |
+| `interval` | 可选，两次轮询的最小间隔秒数，省略时按 5 秒 |
 
-## 2. 用户激活
+## 2. 用户在另一台设备上确认
 
-用户访问返回的地址，登录后在 Atlas 激活页输入 `user_code`。若提供完整地址，可将它编码为二维码。确认客户端名称和权限后再同意。UI 激活页为 `/oauth2/activate`，协议处理端点为 `AUTH/oauth2/device_verification`。完成后 UI 到达 `/oauth2/activated`，设备仍须轮询取回令牌。
+提示用户用手机浏览器打开返回的激活地址，登录 Atlas，按提示输入短码，核对应用和权限后确认。手机显示激活结果，原设备通过下一步获取授权结果，无需处理浏览器回调。
 
-## 3. 按时轮询
+## 3. 后端轮询令牌
+
+等待一个间隔后再发送请求。`grant_type` 固定为下方设备码授权类型，`device_code` 传第 1 步保存的设备码。使用与申请时相同的应用凭据。
 
 ```bash
 curl -sS -u "$CLIENT_ID:$CLIENT_SECRET" "$AUTH/oauth2/token" \
@@ -38,12 +64,14 @@ curl -sS -u "$CLIENT_ID:$CLIENT_SECRET" "$AUTH/oauth2/token" \
   --data-urlencode "device_code=$DEVICE_CODE"
 ```
 
-| 结果 | 设备行为 |
-| --- | --- |
-| `authorization_pending` | 等待一个间隔再查，同一设备只保留一个在途请求 |
-| `slow_down` | 后续间隔增加 5 秒，网络超时也应退避 |
-| `access_denied` | 停止轮询，提示用户已拒绝 |
-| `expired_token` 或本地超时 | 清除两种代码，用户重试时申请新的一对 |
-| 成功 | 停止轮询，安全保存令牌，按[令牌说明](/docs/oauth2/authorization-code)访问资源 |
+等待时可能收到 `{"error":"authorization_pending"}`。按响应的 `error` 决定下一步。
 
-确认后设备无响应时核对本次的 device_code、客户端以及轮询起点。不要将 user_code 提交给 Token 端点，也不要把设备码和 Atlas 的 `scene_id` 混用。
+| 结果 | 处理 |
+| --- | --- |
+| `authorization_pending` | 等待一个间隔，避免并发轮询 |
+| `slow_down` | 后续轮询间隔增加 5 秒 |
+| `access_denied` | 用户拒绝，停止轮询 |
+| `expired_token` 或超过有效时间 | 停止轮询，清除旧码，重试时重新申请 |
+| 返回 `access_token` | 停止轮询，按[令牌字段说明](/docs/oauth2/authorization-code#token)处理 |
+
+如果要登录，先[验证返回的 ID Token](/docs/oauth2/oidc#verify)，再为发起设备建立会话。缺少 ID Token 时不能仅凭访问令牌认定用户身份。

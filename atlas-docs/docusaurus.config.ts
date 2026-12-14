@@ -6,7 +6,7 @@ import type * as Preset from '@docusaurus/preset-classic';
 
 const config: Config = {
   title: 'Atlas',
-  tagline: 'Atlas Developer Documentation',
+  tagline: '身份认证与授权接入指南',
   favicon: 'img/favicon.ico',
 
   // Future flags, see https://docusaurus.io/docs/api/docusaurus-config#future
@@ -72,11 +72,12 @@ const config: Config = {
       },
       items: [
         {to: '/docs/start', label: '接入指南', position: 'left'},
-        {to: '/docs/oauth2', label: 'OAuth / OIDC', position: 'left'},
+        {to: '/docs/oauth2/oidc', label: 'OIDC', position: 'left'},
+        {to: '/docs/oauth2/authorization-code', label: 'OAuth 2.0', position: 'left'},
         {to: '/docs/saml2', label: 'SAML', position: 'left'},
         {to: '/docs/cas', label: 'CAS', position: 'left'},
         {to: '/docs/oauth2/qr-code-login', label: '扫码登录', position: 'left'},
-        {to: '/docs/authentication', label: '登录与账号安全', position: 'left'},
+        {to: '/docs/oauth2/device-code', label: '设备码授权', position: 'left'},
         {
           href: 'https://github.com/yyyyyyyysssss/atlas',
           label: 'GitHub',
@@ -88,10 +89,10 @@ const config: Config = {
       style: 'dark',
       links: [
         {
-          title: 'Docs',
+          title: '接入指南',
           items: [
             {
-              label: '开发文档',
+              label: '选择接入协议',
               to: '/docs/start',
             },
             {

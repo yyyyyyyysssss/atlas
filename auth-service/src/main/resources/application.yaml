@@ -118,10 +118,10 @@ security:
     # 单位：s:秒 m:分钟 h:小时 d:天 默认 秒
     expiration: 7d
   webauthn:
-    rpId: atlas.ys0921.sbs
+    rpId: atlas.ys0921.top
     rpName: Atlas Identity Server
     origins:
-      - https://atlas.ys0921.sbs:4443
+      - https://atlas.ys0921.top:4443
 
 
 logging:

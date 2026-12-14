@@ -1,6 +1,20 @@
 package com.atlas.auth.config.security.oauth2;
 
+import com.atlas.auth.domain.dto.AuthAssuranceContext;
 import com.atlas.auth.service.QrAuthService;
+import com.atlas.common.core.utils.JsonUtils;
+import com.atlas.common.security.enums.AuthAssuranceLevel;
+import com.atlas.common.security.model.SecurityUser;
+import org.springframework.security.oauth2.core.oidc.OidcUserInfo;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
+import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
+import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.security.Principal;
+import java.util.List;
+import java.util.Set;
 import com.atlas.auth.service.UserService;
 import com.atlas.common.redis.utils.RedisHelper;
 import org.junit.jupiter.api.AfterEach;
@@ -90,6 +104,52 @@ class QrAuthorizationRequestConverterTest {
         assertEquals(CALLBACK, result.getRedirectUri());
         assertThrows(OAuth2AuthenticationException.class, () -> converter.convert(request()));
         verify(users).loadUserByUserId(42L);
+    }
+
+    @Test
+    void confirmedAssuranceSurvivesCodeExchangeAndDoesNotLeakScene() {
+        var evidence = new AuthAssuranceContext(42L, AuthAssuranceLevel.MEDIUM, "pwd mfa otp", 1000, 1000L, "atlas");
+        when(redis.getHashAll(KEY)).thenReturn(Map.of("status", "CONFIRMED", "userId", 42L,
+                "clientId", "client", "redirectUri", CALLBACK, "scope", "profile openid", "state", "state",
+                "code_challenge", CHALLENGE, "code_challenge_method", "S256", "assurance", JsonUtils.toJson(evidence)));
+        when(redis.delete(KEY)).thenReturn(true);
+        var scanner = new SecurityUser();
+        scanner.setId(42L);
+        scanner.setEnabled(true);
+        scanner.setCredentialsNonExpired(true);
+        scanner.setAccountNonExpired(true);
+        scanner.setAccountNonLocked(true);
+        scanner.setUsername("scanner");
+        scanner.setAuthorities(List.of());
+        when(users.loadUserByUserId(42L)).thenReturn(scanner);
+        var client = RegisteredClient.withId("id").clientId("client")
+                .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE).redirectUri(CALLBACK)
+                .scope("openid").scope("profile").build();
+        var store = new InMemoryOAuth2AuthorizationService();
+        var provider = new OAuth2AuthorizationCodeRequestAuthenticationProvider(
+                new InMemoryRegisteredClientRepository(client), store, new InMemoryOAuth2AuthorizationConsentService());
+        var result = (OAuth2AuthorizationCodeRequestAuthenticationToken) provider.authenticate(converter.convert(request()));
+        var config = new OAuth2AuthorizationServerConfig();
+        OAuth2Authorization saved = config.snapshotAssurance(
+                store.findByToken(result.getAuthorizationCode().getTokenValue(), new OAuth2TokenType("code")));
+        Authentication principal = saved.getAttribute(Principal.class.getName());
+        assertNull(principal.getDetails());
+        assertSame(saved, config.snapshotAssurance(saved));
+        OidcUserInfoService info = mock(OidcUserInfoService.class);
+        when(info.loadUserByUsername(eq("scanner"), any())).thenReturn(OidcUserInfo.builder().subject("42").build());
+        ReflectionTestUtils.setField(config, "oidcUserInfoService", info);
+        var encoding = mock(JwtEncodingContext.class);
+        var claims = JwtClaimsSet.builder();
+        when(encoding.getPrincipal()).thenReturn(principal);
+        when(encoding.getAuthorizedScopes()).thenReturn(Set.of("openid"));
+        when(encoding.getAuthorization()).thenReturn(saved);
+        when(encoding.getClaims()).thenReturn(claims);
+        when(encoding.getTokenType()).thenReturn(new OAuth2TokenType("id_token"));
+        config.oAuth2TokenCustomizer().customize(encoding);
+        var issued = claims.build();
+        assertEquals(evidence.acr(), issued.getClaimAsString("acr"));
+        assertEquals(evidence.amr(), issued.getClaimAsStringList("amr"));
+        assertEquals(1000L, issued.getClaimAsInstant("auth_time").getEpochSecond());
     }
 
     @Test

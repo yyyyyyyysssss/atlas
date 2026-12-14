@@ -35,7 +35,9 @@ public class Saml2SuccessHandler implements AuthenticationSuccessHandler {
     public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response, Authentication authentication) throws IOException {
         Saml2AuthenticatedPrincipal principal = (Saml2AuthenticatedPrincipal) authentication.getPrincipal();
         String registrationId = principal.getRelyingPartyRegistrationId();
-        ThirdPartyLoginRequest thirdPartyLoginRequest = Saml2LoginRequest.from(principal);
+        var assurance = authentication instanceof AtlasSaml2ResponseConverter.LocalAuthentication local
+                ? local.assurance : null;
+        ThirdPartyLoginRequest thirdPartyLoginRequest = Saml2LoginRequest.from(principal, assurance);
         String ticket = ticketService.create(thirdPartyLoginRequest, Duration.ofMinutes(5));
         String targetUrl = String.format(
                 "%s/saml2/callback/%s?ticket=%s",

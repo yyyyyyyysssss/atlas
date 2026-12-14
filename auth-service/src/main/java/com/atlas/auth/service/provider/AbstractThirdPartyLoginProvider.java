@@ -1,5 +1,7 @@
 package com.atlas.auth.service.provider;
 
+import com.atlas.auth.domain.dto.AuthAssuranceContext;
+
 import com.atlas.auth.config.exception.AuthServiceException;
 import com.atlas.auth.domain.dto.ThirdPartyAuthRequestContext;
 import com.atlas.auth.domain.dto.ThirdPartyLoginDTO;
@@ -57,21 +59,28 @@ public abstract class AbstractThirdPartyLoginProvider implements ThirdPartyLogin
         return dispatchFederatedIdentity(thirdPartyUserIdentity, null);
     }
     protected ThirdPartyCallbackVO dispatchFederatedIdentity(ThirdPartyUserIdentity thirdPartyUserIdentity, ThirdPartyStateContext stateContext){
+        return dispatchFederatedIdentity(thirdPartyUserIdentity, stateContext, null);
+    }
+
+    protected ThirdPartyCallbackVO dispatchFederatedIdentity(ThirdPartyUserIdentity thirdPartyUserIdentity,
+                                                            ThirdPartyStateContext stateContext,
+                                                            AuthAssuranceContext assurance) {
         // 没上下文一律视为正常的、无状态登录流
         if (stateContext == null) {
-            return doLogin(thirdPartyUserIdentity, null);
+            return doLogin(thirdPartyUserIdentity, null, assurance);
         }
         return switch (stateContext.getAction()) {
             case BIND -> doBind(thirdPartyUserIdentity, stateContext);
-            default -> doLogin(thirdPartyUserIdentity, stateContext);
+            default -> doLogin(thirdPartyUserIdentity, stateContext, assurance);
         };
     }
 
-    private ThirdPartyCallbackVO doLogin(ThirdPartyUserIdentity thirdPartyUserIdentity, ThirdPartyStateContext stateContext){
+    private ThirdPartyCallbackVO doLogin(ThirdPartyUserIdentity thirdPartyUserIdentity,
+                                         ThirdPartyStateContext stateContext, AuthAssuranceContext assurance) {
         String provider = thirdPartyUserIdentity.getProvider();
         Long userId = userService.ensureUserByProvider(provider, thirdPartyUserIdentity);
         ThirdPartyLoginDTO thirdPartyLoginDTO = new ThirdPartyLoginDTO(ClientType.WEB, userId);
-        TokenResponse tokenResponse = loginService.loginThirdParty(thirdPartyLoginDTO);
+        TokenResponse tokenResponse = loginService.loginThirdParty(thirdPartyLoginDTO, assurance);
         String targetUrl = (stateContext != null) ? stateContext.getTargetUrl() : null;
         return ThirdPartyCallbackVO.loginSuccess(tokenResponse, targetUrl);
     }

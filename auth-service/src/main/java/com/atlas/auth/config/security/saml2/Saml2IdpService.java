@@ -4,6 +4,7 @@ import com.atlas.auth.domain.dto.UserInfo;
 import com.atlas.auth.domain.entity.Saml2RegisteredClient;
 import com.atlas.auth.service.Saml2RegisteredClientService;
 import com.atlas.auth.service.UserInfoService;
+import com.atlas.auth.service.SessionAssuranceService;
 import com.atlas.common.crypto.random.SecureRandomUtils;
 import com.atlas.common.security.model.SecurityUser;
 import com.atlas.common.security.properties.SecurityProperties;
@@ -89,6 +90,7 @@ public class Saml2IdpService {
     private final Saml2RegisteredClientService saml2RegisteredClientService;
 
     private final UserInfoService userInfoService;
+    private final SessionAssuranceService sessions;
 
     /**
      * IdP 签名证书。
@@ -114,7 +116,9 @@ public class Saml2IdpService {
             "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512", "SHA512withRSA"
     );
 
-    public Saml2IdpService(SecurityProperties securityProperties, Saml2SigningCredentialLoader saml2SigningCredentialLoader, Saml2RegisteredClientService saml2RegisteredClientService, UserInfoService userInfoService) {
+    public Saml2IdpService(SecurityProperties securityProperties, Saml2SigningCredentialLoader saml2SigningCredentialLoader, Saml2RegisteredClientService saml2RegisteredClientService, UserInfoService userInfoService,
+                           SessionAssuranceService sessions) {
+        this.sessions = sessions;
         this.securityProperties = securityProperties;
         this.saml2RegisteredClientService = saml2RegisteredClientService;
         this.userInfoService = userInfoService;
@@ -132,6 +136,10 @@ public class Saml2IdpService {
 
     static {
         OpenSamlInitializationService.initialize();
+    }
+
+    public X509Certificate getSigningCertificate() {
+        return signingCertificate;
     }
 
     // 生成 SAML 2.0 IdP Metadata。
@@ -314,14 +322,15 @@ public class Saml2IdpService {
 
         // AuthnStatement / AuthnContext
         AuthnStatement authnStatement = build(AuthnStatement.DEFAULT_ELEMENT_NAME);
-        authnStatement.setAuthnInstant(now);
+        var assurance = sessions.current(securityUser);
+        authnStatement.setAuthnInstant(assurance == null ? now : Instant.ofEpochSecond(assurance.authenticatedAt()));
         authnStatement.setSessionIndex(generateSamlId());
         authnStatement.setSessionNotOnOrAfter(expiresAt);
         AuthnContext authnContext = build(AuthnContext.DEFAULT_ELEMENT_NAME);
         AuthnContextClassRef classRef = build(AuthnContextClassRef.DEFAULT_ELEMENT_NAME);
 
         // 不虚构密码、Passkey 等具体认证方式
-        classRef.setURI("urn:oasis:names:tc:SAML:2.0:ac:classes:unspecified");
+        classRef.setURI(assurance == null ? "urn:oasis:names:tc:SAML:2.0:ac:classes:unspecified" : assurance.acr());
         authnContext.setAuthnContextClassRef(classRef);
         authnStatement.setAuthnContext(authnContext);
         assertion.getAuthnStatements().add(authnStatement);

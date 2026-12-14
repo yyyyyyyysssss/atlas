@@ -57,7 +57,7 @@ public class CasAuthenticationProvider implements AuthenticationProvider {
         SecurityUser securityUser = (SecurityUser) currentAuthentication.getPrincipal();
 
         // 已登录 签发ticket
-        String ticket = casService.issueServiceTicket(service, securityUser.getId());
+        String ticket = casService.issueServiceTicket(service, securityUser);
 
         return new CasAuthenticationToken(securityUser, ticket, casRequestContext, currentAuthentication.getAuthorities());
     }

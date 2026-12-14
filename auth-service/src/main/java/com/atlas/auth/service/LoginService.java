@@ -26,6 +26,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
+import java.time.Instant;
 
 @Service
 @RequiredArgsConstructor
@@ -45,6 +46,8 @@ public class LoginService {
     private final CookieService cookieService;
 
     private final AuthAssurancePolicyService authAssurancePolicyService;
+
+    private final SessionAssuranceService sessionAssuranceService;
 
     // 验证码/手机号登录
     public TokenResponse loginCaptcha(CaptchaLoginDTO captchaLoginDTO) {
@@ -93,8 +96,12 @@ public class LoginService {
 
     // 第三方 OAuth2 / 外部身份源导入登录
     public TokenResponse loginThirdParty(ThirdPartyLoginDTO thirdPartyLoginDTO) {
+        return loginThirdParty(thirdPartyLoginDTO, null);
+    }
+
+    public TokenResponse loginThirdParty(ThirdPartyLoginDTO thirdPartyLoginDTO, AuthAssuranceContext verified) {
         ThirdPartyAuthenticationToken thirdPartyAuthenticationToken = new ThirdPartyAuthenticationToken(thirdPartyLoginDTO.userId(), null);
-        return login(thirdPartyAuthenticationToken, thirdPartyLoginDTO.clientType());
+        return login(thirdPartyAuthenticationToken, thirdPartyLoginDTO.clientType(), verified);
     }
 
 
@@ -117,34 +124,39 @@ public class LoginService {
      * @return 统一的 Token 响应体（可能包含最终真 Token，或者 MFA 拦截信号）
      */
     private TokenResponse login(Authentication authenticationToken, ClientType clientType) {
-        // 认证
+        return login(authenticationToken, clientType, null);
+    }
+
+    private TokenResponse login(Authentication authenticationToken, ClientType clientType,
+                                AuthAssuranceContext verified) {
         Authentication authenticate = authenticationManager.authenticate(authenticationToken);
-        if (clientType == null && authenticate.getDetails() instanceof ClientType ct) {
-            clientType = ct;
+        String firstMethod = null;
+        if (authenticate instanceof MfaAuthenticationToken mfa && mfa.getDetails() instanceof MfaChallenge challenge) {
+            clientType = challenge.getClientType();
+            firstMethod = challenge.getFirstMethod();
+            mfa.setDetails(clientType);
         }
         if (clientType == null) {
             throw new BadCredentialsException("客户端类型不能为空");
         }
         SecurityUser securityUser = (SecurityUser) authenticate.getPrincipal();
-
-        // 确定当前用户账号被期望的安全信任等级
         AuthAssuranceLevel requiredLevel = authAssurancePolicyService.determineRequiredLevel(securityUser);
-        // 获取当前登录方式实际能够提供的安全信任等级
-        AuthAssuranceLevel currentLevel = AuthAssuranceLevel.LOW; // 默认给最低，防止未实现接口的自定义Token钻空子
-        if (authenticate instanceof AssuranceLevelAware awareToken) {
-            currentLevel = awareToken.getAssuranceLevel();
+        AuthAssuranceContext assurance = authAssurancePolicyService.inherit(verified, securityUser.getId(), Instant.now());
+        if (assurance == null) {
+            assurance = authAssurancePolicyService.local(authenticate, securityUser.getId(), firstMethod);
         }
+        AuthAssuranceLevel currentLevel = assurance.level();
 
         // 如果当前登录方式的等级低于用户期望的等级，触发 MFA 拦截
         if (currentLevel.getRank() < requiredLevel.getRank()) {
-            MfaChallenge mfaChallenge = createMfaChallenge(securityUser.getId(), clientType, currentLevel, requiredLevel);
+            MfaChallenge mfaChallenge = createMfaChallenge(securityUser.getId(), clientType, assurance, requiredLevel);
             return TokenResponse.mfaRequired(mfaChallenge.getChallengeId(), requiredLevel, securityUser.getPreferredMfaType(), securityUser.getActiveMfaStrategies());
         }
 
         // 会话控制
         sessionControlService.kickOutExcessiveSessions(securityUser.getId(), clientType);
 
-        return issueLoginToken(authenticate, clientType);
+        return issueLoginToken(authenticate, clientType, assurance);
     }
 
     /**
@@ -163,10 +175,11 @@ public class LoginService {
         String oldTokenId = ((RefreshAuthenticationToken) authenticate).getOldTokenId();
         sessionControlService.removeSession(securityUser.getId(), oldTokenId, refreshTokenDTO.clientType());
 
-        return issueLoginToken(authenticate, refreshTokenDTO.clientType());
+        AuthAssuranceContext original = sessionAssuranceService.consumeRefresh(refreshTokenDTO.token(), securityUser.getId());
+        return issueLoginToken(authenticate, refreshTokenDTO.clientType(), original);
     }
 
-    private TokenResponse issueLoginToken(Authentication authenticate, ClientType clientType) {
+    private TokenResponse issueLoginToken(Authentication authenticate, ClientType clientType, AuthAssuranceContext assurance) {
         if (!authenticate.isAuthenticated()) {
             throw new BadCredentialsException("Unauthenticated");
         }
@@ -176,6 +189,7 @@ public class LoginService {
         securityUser.setClientType(clientType);
         // 发证
         TokenInfo token = tokenService.createToken(securityUser, clientType, true);
+        sessionAssuranceService.save(token, assurance);
         String tokenId = token.id();
         securityUser.setTokenId(tokenId);
 
@@ -199,14 +213,15 @@ public class LoginService {
 
     private MfaChallenge createMfaChallenge(Long userId,
                                             ClientType clientType,
-                                            AuthAssuranceLevel currentLevel,
+                                            AuthAssuranceContext assurance,
                                             AuthAssuranceLevel requiredLevel){
         String challengeId = SecureRandomUtils.generate();
         MfaChallenge mfaChallenge = MfaChallenge.builder()
                 .challengeId(challengeId)
                 .userId(userId)
                 .clientType(clientType)
-                .currentLevel(currentLevel)
+                .currentLevel(assurance.level())
+                .firstMethod(assurance.methods())
                 .requiredLevel(requiredLevel)
                 .build();
         mfaTicketRepository.save(mfaChallenge);

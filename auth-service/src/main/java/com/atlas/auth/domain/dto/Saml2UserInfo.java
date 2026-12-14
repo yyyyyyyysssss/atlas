@@ -46,6 +46,7 @@ public class Saml2UserInfo implements ThirdPartyUserIdentity{
         saml2User.setAvatar(principal.getFirstAttribute(mappings.avatar()));
 
         Map<String, Object> extraInfo = JsonUtils.convert(principal, new TypeReference<>() {});
+        extraInfo.remove("assurance"); // 会话认证信息不写入持久化的身份资料
         saml2User.setExtraInfo(extraInfo);
         return saml2User;
     }

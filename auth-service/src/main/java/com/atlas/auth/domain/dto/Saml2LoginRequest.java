@@ -17,10 +17,11 @@ public record Saml2LoginRequest(
         String registrationId,
         String name,
         Map<String, List<String>> attributes,
-        List<String> sessionIndexes
+        List<String> sessionIndexes,
+        AuthAssuranceContext assurance
 ) implements ThirdPartyLoginRequest {
 
-    public static Saml2LoginRequest from(Saml2AuthenticatedPrincipal principal) {
+    public static Saml2LoginRequest from(Saml2AuthenticatedPrincipal principal, AuthAssuranceContext assurance) {
 
         Map<String, List<String>> attributes =
                 principal.getAttributes().entrySet().stream()
@@ -35,7 +36,8 @@ public record Saml2LoginRequest(
                 principal.getRelyingPartyRegistrationId(),
                 principal.getName(),
                 attributes,
-                principal.getSessionIndexes()
+                principal.getSessionIndexes(),
+                assurance
         );
     }
 

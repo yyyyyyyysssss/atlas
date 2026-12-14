@@ -138,21 +138,21 @@ const ThirdPartyLogin = () => {
                         </Tooltip>
 
 
-                        {/*<Tooltip title='Auth0'>*/}
-                        {/*    <motion.div {...iconHoverAnimation} style={{ width: ICON_SIZE, display: 'flex', justifyContent: 'center' }}>*/}
-                        {/*        <Auth0Icon*/}
-                        {/*            style={{*/}
-                        {/*                width: '22px',*/}
-                        {/*                height: '22px',*/}
-                        {/*                cursor: 'pointer',*/}
-                        {/*                transition: 'all 0.2s ease',*/}
-                        {/*            }}*/}
-                        {/*            onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; }}*/}
-                        {/*            onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; }}*/}
-                        {/*            onClick={() => authorizeCodeLogin('auth0', 'SAML2')}*/}
-                        {/*        />*/}
-                        {/*    </motion.div>*/}
-                        {/*</Tooltip>*/}
+                        {/* <Tooltip title='Auth0'>
+                            <motion.div {...iconHoverAnimation} style={{ width: ICON_SIZE, display: 'flex', justifyContent: 'center' }}>
+                                <Auth0Icon
+                                    style={{
+                                        width: '22px',
+                                        height: '22px',
+                                        cursor: 'pointer',
+                                        transition: 'all 0.2s ease',
+                                    }}
+                                    onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; }}
+                                    onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; }}
+                                    onClick={() => authorizeCodeLogin('auth0', 'SAML2')}
+                                />
+                            </motion.div>
+                        </Tooltip> */}
 
                         <div style={{ width: '5px', flexShrink: 0 }} />
 

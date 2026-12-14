@@ -8,6 +8,7 @@ import com.atlas.auth.config.security.mfa.MfaTicketRepository;
 import com.atlas.auth.config.security.mfa.MfaVerifyStrategyFactory;
 import com.atlas.auth.config.security.provider.*;
 import com.atlas.auth.config.security.saml2.*;
+import com.atlas.auth.config.security.saml2.sp.AtlasSaml2ResponseConverter;
 import com.atlas.auth.config.security.saml2.sp.Saml2FailureHandler;
 import com.atlas.auth.config.security.saml2.sp.Saml2SuccessHandler;
 import com.atlas.auth.config.security.rememberme.HeaderBasedRememberMeServices;
@@ -44,6 +45,8 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.authentication.ProviderManager;
+import org.springframework.security.saml2.provider.service.authentication.OpenSaml4AuthenticationProvider;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.RememberMeServices;
@@ -80,6 +83,7 @@ public class SecurityConfig {
     @Order(Ordered.HIGHEST_PRECEDENCE + 1)
     public SecurityFilterChain defaultSecurityFilterChain(HttpSecurity http,
                                                           Saml2IdpFilter saml2IdpFilter,
+                                                          Saml2IdpService saml2IdpService,
                                                           Saml2SuccessHandler saml2SuccessHandler,
                                                           Saml2FailureHandler saml2FailureHandler,
                                                           OneTimeTokenService oneTimeTokenService,
@@ -88,6 +92,9 @@ public class SecurityConfig {
                                                           CasProxyFilter casProxyFilter,
                                                           CasProxyTicketValidationFilter casProxyTicketValidationFilter,
                                                           LogoutSuccessHandler logoutSuccessHandler) throws Exception {
+        var samlProvider = new OpenSaml4AuthenticationProvider();
+        samlProvider.setResponseAuthenticationConverter(new AtlasSaml2ResponseConverter(
+                securityProperties.getSaml2().getIdp().getEntityId(), saml2IdpService.getSigningCertificate()));
         http
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .csrf(AbstractHttpConfigurer::disable)
@@ -107,7 +114,7 @@ public class SecurityConfig {
                             .anyRequest().authenticated();
                 })
                 .saml2Login(saml2 -> saml2
-                        // 会自动匹配 application.yml 里的 auth0
+                        .authenticationManager(new ProviderManager(samlProvider))
                         .loginProcessingUrl("/saml2/sso/{registrationId}")
                         .successHandler(saml2SuccessHandler)
                         .failureHandler(saml2FailureHandler)

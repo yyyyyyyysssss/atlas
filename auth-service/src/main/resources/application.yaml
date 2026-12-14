@@ -35,6 +35,9 @@ spring:
 
 
 security:
+  assurance:
+    # 仅用于跨会话继承，不改变原会话和令牌的有效期
+    inheritance-max-age: PT30M
   issuer-url: https://atlas.ys0921.top:4443/api/auth
   ui-url: https://atlas.ys0921.top:4443
   saml2:

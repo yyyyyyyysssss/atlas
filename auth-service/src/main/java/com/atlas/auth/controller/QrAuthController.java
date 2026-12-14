@@ -1,8 +1,10 @@
 package com.atlas.auth.controller;
 
+
 import com.atlas.auth.domain.vo.QrAuthStatusVO;
 import com.atlas.auth.domain.vo.QrAuthTicketVO;
 import com.atlas.auth.service.QrAuthService;
+import com.atlas.auth.service.SessionAssuranceService;
 import com.atlas.common.core.response.Result;
 import com.atlas.common.core.response.ResultGenerator;
 import com.atlas.common.security.model.SecurityUser;
@@ -18,6 +20,7 @@ import org.springframework.web.bind.annotation.*;
 public class QrAuthController {
 
     private final QrAuthService qrAuthService;
+    private final SessionAssuranceService sessions;
 
     @GetMapping("/ticket")
     public Result<QrAuthTicketVO> ticket(@RequestParam("client_id") String clientId,
@@ -38,7 +41,7 @@ public class QrAuthController {
 
     @PostMapping("/confirm")
     public Result<QrAuthStatusVO> confirm(@AuthenticationPrincipal SecurityUser securityUser, @RequestParam("sceneId") String sceneId) {
-        qrAuthService.confirm(sceneId, securityUser.getId());
+        qrAuthService.confirm(sceneId, securityUser.getId(), sessions.current(securityUser));
         return ResultGenerator.ok();
     }
 

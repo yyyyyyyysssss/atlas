@@ -40,6 +40,9 @@ public class GenericSaml2LoginProvider extends AbstractThirdPartyLoginProvider {
     public ThirdPartyCallbackVO authenticate(ThirdPartyLoginRequest request) {
         Saml2LoginRequest saml2 = (Saml2LoginRequest)request;
         String providerName = getProviderName();
+        if (!providerName.equals(saml2.registrationId())) {
+            throw new ThirdPartyAuthException(AuthErrorCode.THIRD_PARTY_PROTOCOL_ERROR, providerName, SsoProviderProtocol.SAML2);
+        }
         Saml2ProviderSettings saml2ProviderSettings = ssoProviderService.getSettings(providerName, SsoProviderProtocol.SAML2);
         if (saml2ProviderSettings == null) {
             throw new ThirdPartyAuthException(AuthErrorCode.THIRD_PARTY_PROVIDER_NOT_FOUND, providerName, SsoProviderProtocol.SAML2);
@@ -49,6 +52,6 @@ public class GenericSaml2LoginProvider extends AbstractThirdPartyLoginProvider {
         Saml2UserInfo saml2User = Saml2UserInfo.fromPrincipal(saml2, mappings);
         saml2User.setProvider(providerName);
 
-        return dispatchFederatedIdentity(saml2User);
+        return dispatchFederatedIdentity(saml2User, null, saml2.assurance());
     }
 }

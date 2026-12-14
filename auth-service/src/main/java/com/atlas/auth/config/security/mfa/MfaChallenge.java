@@ -22,6 +22,8 @@ public class MfaChallenge {
 
     private ClientType clientType;
 
+    private String firstMethod;
+
     // 当前认证的等级
     private AuthAssuranceLevel currentLevel;
 

@@ -1,10 +1,13 @@
 package com.atlas.auth.config.security.oauth2;
 
-
+import com.atlas.auth.domain.dto.AuthAssuranceContext;
 import com.atlas.auth.service.ApplicationClientService;
 import com.atlas.auth.service.OAuth2ClientSecretService;
 import com.atlas.auth.service.QrAuthService;
 import com.atlas.auth.service.UserService;
+import com.atlas.auth.service.SessionAssuranceService;
+import com.atlas.common.core.utils.JsonUtils;
+import com.atlas.common.security.model.SecurityUser;
 import com.atlas.common.crypto.asymmetric.RSAKeyLoader;
 import com.atlas.common.security.oauth2.OAuth2BearerTokenResolver;
 import com.atlas.common.security.properties.SecurityProperties;
@@ -26,6 +29,8 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.core.oidc.OidcScopes;
 import org.springframework.security.oauth2.core.oidc.OidcUserInfo;
@@ -52,6 +57,7 @@ import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
 import org.springframework.util.DigestUtils;
 
+import java.security.Principal;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
 import java.util.Set;
@@ -62,6 +68,11 @@ import java.util.stream.Collectors;
 @Configuration
 @Slf4j
 public class OAuth2AuthorizationServerConfig {
+
+    private static final String ASSURANCE = "atlas.assurance";
+
+    @Resource
+    private SessionAssuranceService sessions;
 
     @Resource
     private OidcUserInfoService oidcUserInfoService;
@@ -168,6 +179,16 @@ public class OAuth2AuthorizationServerConfig {
             //自定义id_token中包含的信息
             if (OidcParameterNames.ID_TOKEN.equals(context.getTokenType().getValue())) {
                 context.getClaims().claims(claims -> claims.putAll(oidcUserInfo.getClaims()));
+                OAuth2Authorization authorization = context.getAuthorization();
+                String snapshot = authorization == null ? null : authorization.getAttribute(ASSURANCE);
+                if (snapshot != null) {
+                    AuthAssuranceContext assurance = JsonUtils.parseObject(snapshot, AuthAssuranceContext.class);
+                    if (assurance.userId().toString().equals(oidcUserInfo.getSubject())) {
+                        context.getClaims().claim("acr", assurance.acr())
+                                .claim("amr", new java.util.ArrayList<>(assurance.amr()))
+                                .claim("auth_time", assurance.authenticatedAt());
+                    }
+                }
             }
             if (OAuth2TokenType.ACCESS_TOKEN.equals(context.getTokenType())) {
                 context.getClaims().claims(claims -> {
@@ -183,12 +204,41 @@ public class OAuth2AuthorizationServerConfig {
         return new DelegatingRegisteredClientRepository(new JdbcRegisteredClientRepository(jdbcTemplate),oauth2ClientSecretService,applicationClientService);
     }
 
+    // 在授权时保存快照。兑换授权码和刷新 OIDC 令牌时不能使用当前客户端的认证信息。
+    OAuth2Authorization snapshotAssurance(OAuth2Authorization authorization) {
+        Authentication principal = authorization.getAttribute(Principal.class.getName());
+        if (authorization.getAttribute(ASSURANCE) != null || principal == null || !principal.isAuthenticated()
+                || !(principal.getPrincipal() instanceof SecurityUser user)) {
+            return authorization;
+        }
+        OAuth2Authorization.Builder snapshot = OAuth2Authorization.from(authorization);
+        AuthAssuranceContext assurance;
+        if (principal.getDetails() instanceof QrAuthService.ConfirmedScene scene) {
+            assurance = scene.assurance();
+            // 扫码上下文仅用于构建快照，持久化的主体仍使用 Spring 标准类型。
+            snapshot.attribute(Principal.class.getName(),
+                    UsernamePasswordAuthenticationToken.authenticated(user, null, principal.getAuthorities()));
+        } else {
+            assurance = sessions.current(user);
+        }
+        if (assurance == null || !assurance.userId().equals(user.getId())) {
+            return authorization;
+        }
+        return snapshot.attribute(ASSURANCE, JsonUtils.toJson(assurance)).build();
+    }
+
     // 令牌的发放记录, 对应 oauth2_authorization 表
     @Bean
     public OAuth2AuthorizationService authorizationService(JdbcTemplate jdbcTemplate,
                                                            RegisteredClientRepository registeredClientRepository,
                                                            @Qualifier("securityObjectMapper") ObjectMapper securityObjectMapper) {
-        JdbcOAuth2AuthorizationService jdbcOAuth2AuthorizationService = new JdbcOAuth2AuthorizationService(jdbcTemplate, registeredClientRepository);
+        JdbcOAuth2AuthorizationService jdbcOAuth2AuthorizationService =
+                new JdbcOAuth2AuthorizationService(jdbcTemplate, registeredClientRepository) {
+                    @Override
+                    public void save(OAuth2Authorization authorization) {
+                        super.save(snapshotAssurance(authorization));
+                    }
+                };
 
         JdbcOAuth2AuthorizationService.OAuth2AuthorizationRowMapper authorizationRowMapper = new JdbcOAuth2AuthorizationService.OAuth2AuthorizationRowMapper(
                 registeredClientRepository);

@@ -59,7 +59,7 @@ public class MfaAuthenticationProvider implements AuthenticationProvider {
                 strategy.getAssuranceLevel(),
                 userDetails.getAuthorities()
         );
-        authenticated.setDetails(mfaChallenge.getClientType());
+        authenticated.setDetails(mfaChallenge);
         return authenticated;
     }
 

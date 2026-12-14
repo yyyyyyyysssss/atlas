@@ -1,5 +1,7 @@
 package com.atlas.auth.service;
 
+import com.atlas.auth.domain.dto.AuthAssuranceContext;
+
 import com.atlas.auth.config.security.oauth2.CustomClientSettings;
 import com.atlas.auth.domain.dto.SsoProviderAuthorizeUrlResponse;
 import com.atlas.auth.domain.dto.ThirdPartyAuthRequestContext;
@@ -8,6 +10,8 @@ import com.atlas.auth.domain.vo.QrAuthTicketVO;
 import com.atlas.auth.enums.SsoProviderProtocol;
 import com.atlas.auth.enums.ThirdPartyAuthAction;
 import com.atlas.common.core.exception.BusinessException;
+import com.atlas.common.core.utils.JsonUtils;
+import com.atlas.common.crypto.digest.DigestUtils;
 import com.atlas.common.redis.utils.RedisHelper;
 import com.atlas.common.security.properties.SecurityProperties;
 import com.atlas.common.crypto.random.SecureRandomUtils;
@@ -123,7 +127,7 @@ public class QrAuthService {
         }
     }
 
-    public void confirm(String sceneId, Long userId){
+    public void confirm(String sceneId, Long userId, AuthAssuranceContext assurance){
         String redisKey = QR_SCENE_KEY + sceneId;
         Map<String, Object> context = redisHelper.getHashAll(redisKey);
         if (context == null || context.isEmpty()) {
@@ -146,6 +150,7 @@ public class QrAuthService {
 
         Map<String, String> extraParams = new HashMap<>();
         extraParams.put("prompt", "none");
+        extraParams.put("nonce", DigestUtils.sha256(state));
         extraParams.put("client_id", clientId);
         extraParams.put("redirect_uri", redirectUri);
         extraParams.put("scope", scope);
@@ -167,6 +172,9 @@ public class QrAuthService {
         Map<String, Object> updates = new HashMap<>();
         updates.put("status", CONFIRMED);
         updates.put("userId", userId);
+        if (assurance != null && assurance.userId().equals(userId)) {
+            updates.put("assurance", JsonUtils.toJson(assurance));
+        }
         updates.put("authorizeUrl", authorizeUrlWithSceneId);
         redisHelper.addHash(redisKey, updates, Duration.ofMinutes(1));
         log.info("qr confirm, sceneId: {}",sceneId);
@@ -191,13 +199,15 @@ public class QrAuthService {
                 .build();
     }
 
+    public record ConfirmedScene(Long userId, AuthAssuranceContext assurance) {}
+
     /**
      * 核验并消费扫码场景凭证（阅后即焚）
      * * @param sceneId 场景ID
      * @return 绑定并确认登录的用户ID
      * @throws OAuth2AuthenticationException 当二维码未确认、过期或不存在时抛出
      */
-    public Long verifyAndConsumeScene(String sceneId, OAuth2AuthorizationCodeRequestAuthenticationToken request) {
+    public ConfirmedScene verifyAndConsumeScene(String sceneId, OAuth2AuthorizationCodeRequestAuthenticationToken request) {
         String redisKey = QR_SCENE_KEY + sceneId;
         Map<String, Object> context = redisHelper.getHashAll(redisKey);
         Map<String, Object> parameters = request.getAdditionalParameters();
@@ -216,7 +226,10 @@ public class QrAuthService {
         if (!Boolean.TRUE.equals(redisHelper.delete(redisKey))) {
             throw new OAuth2AuthenticationException("invalid_scene_id");
         }
-        return Long.valueOf(context.get("userId").toString());
+        Long userId = Long.valueOf(context.get("userId").toString());
+        AuthAssuranceContext assurance = context.get("assurance") instanceof String json
+                ? JsonUtils.parseObject(json, AuthAssuranceContext.class) : null;
+        return new ConfirmedScene(userId, assurance);
     }
 
 }

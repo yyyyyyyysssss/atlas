@@ -6,6 +6,9 @@ import com.atlas.auth.domain.dto.*;
 import com.atlas.auth.domain.vo.ThirdPartyCallbackVO;
 import com.atlas.auth.enums.SsoProviderProtocol;
 import com.atlas.common.core.utils.JsonUtils;
+import com.atlas.common.crypto.digest.DigestUtils;
+import org.springframework.security.oauth2.jwt.JwtException;
+import org.springframework.util.StringUtils;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.type.TypeReference;
 import jakarta.annotation.Resource;
@@ -29,6 +32,9 @@ public class AtlasLoginProvider extends AbstractThirdPartyLoginProvider {
     @Resource
     protected OAuth2ProviderEngine oAuth2ProviderEngine;
 
+    @Resource
+    private AtlasIdTokenVerifier idTokenVerifier;
+
     @Override
     public String getProviderName() {
         return "atlas";
@@ -48,6 +54,7 @@ public class AtlasLoginProvider extends AbstractThirdPartyLoginProvider {
         String state = generateState(requestContext);
         extraParams = extraParams == null ? new HashMap<>() : new HashMap<>(extraParams);
         extraParams.put("state", state);
+        extraParams.put("nonce", DigestUtils.sha256(state));
         return oAuth2ProviderEngine.buildAuthorizeUrl(auth2ProviderSettings, extraParams);
     }
 
@@ -70,8 +77,6 @@ public class AtlasLoginProvider extends AbstractThirdPartyLoginProvider {
 
     public ThirdPartyCallbackVO processCallback(String code,String state,String codeVerifier) {
         String providerName = getProviderName();
-        log.info("Processing Atlas OAuth2 callback. provider: {}, state: {}, code: {}, codeVerifier: {}",
-                providerName, state, code, codeVerifier);
 
         // 校验state
         ThirdPartyStateContext stateContext = validateState(state);
@@ -82,16 +87,19 @@ public class AtlasLoginProvider extends AbstractThirdPartyLoginProvider {
             throw new ThirdPartyAuthException(AuthErrorCode.THIRD_PARTY_PROVIDER_NOT_FOUND, providerName, SsoProviderProtocol.OAUTH2);
         }
         OAuth2UserInfo oAuth2UserInfo;
+        AuthAssuranceContext assurance = null;
         try {
             // 获取token
             AtlasTokenResponse atlasTokenResponse = oAuth2ProviderEngine.fetchToken(providerName, auth2ProviderSettings, code, codeVerifier, AtlasTokenResponse.class);
-            log.info("AtlasTokenResponse: {}",atlasTokenResponse);
 
             // 根据token获取用户信息
             OAuth2ProviderToken oAuth2ProviderToken = new OAuth2ProviderToken(atlasTokenResponse.accessToken, atlasTokenResponse.tokenType);
             AtlasUserInfoResponse atlasUserInfoResponse = oAuth2ProviderEngine.fetchUserInfo(providerName, auth2ProviderSettings, oAuth2ProviderToken, AtlasUserInfoResponse.class);
-            log.info("AtlasUserInfoResponse : {}", atlasUserInfoResponse);
 
+            if (StringUtils.hasText(atlasTokenResponse.idToken())) {
+                assurance = idTokenVerifier.verify(atlasTokenResponse.idToken(), auth2ProviderSettings.clientId(),
+                        state, atlasUserInfoResponse.sub());
+            }
             Map<String, Object> extraInfo = JsonUtils.convert(atlasUserInfoResponse, new TypeReference<>() {});
             oAuth2UserInfo = OAuth2UserInfo
                     .builder()
@@ -104,12 +112,12 @@ public class AtlasLoginProvider extends AbstractThirdPartyLoginProvider {
                     .phone(atlasUserInfoResponse.phoneNumber)
                     .extraInfo(extraInfo)
                     .build();
-        } catch (OAuth2ProviderEngine.OAuth2ProviderException e){
+        } catch (OAuth2ProviderEngine.OAuth2ProviderException | JwtException e){
             log.warn("[{}] OAUTH2 认证失败", getProviderName(), e);
             throw new ThirdPartyAuthException(AuthErrorCode.THIRD_PARTY_AUTH_FAILED, getProviderName(), SsoProviderProtocol.OAUTH2);
         }
 
-        return dispatchFederatedIdentity(oAuth2UserInfo, stateContext);
+        return dispatchFederatedIdentity(oAuth2UserInfo, stateContext, assurance);
     }
 
     private record AtlasTokenResponse(

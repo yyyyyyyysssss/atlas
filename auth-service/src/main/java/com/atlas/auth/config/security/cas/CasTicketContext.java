@@ -1,5 +1,7 @@
 package com.atlas.auth.config.security.cas;
 
+import com.atlas.auth.domain.dto.AuthAssuranceContext;
+
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 
 import java.util.List;
@@ -12,6 +14,7 @@ import java.util.List;
 public record CasTicketContext(
         Long userId,
 
-        List<String> proxies
+        List<String> proxies,
+        AuthAssuranceContext assurance
 ) {
 }

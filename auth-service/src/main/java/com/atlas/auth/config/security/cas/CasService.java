@@ -1,11 +1,15 @@
 package com.atlas.auth.config.security.cas;
 
+import com.atlas.auth.domain.dto.AuthAssuranceContext;
+
 import com.atlas.auth.config.exception.AuthErrorCode;
 import com.atlas.auth.config.exception.AuthServiceException;
 import com.atlas.auth.domain.dto.UserInfo;
 import com.atlas.auth.domain.entity.CasRegisteredClient;
 import com.atlas.auth.service.CasRegisteredClientService;
 import com.atlas.auth.service.UserInfoService;
+import com.atlas.auth.service.SessionAssuranceService;
+import com.atlas.common.security.model.SecurityUser;
 import com.atlas.common.crypto.digest.DigestUtils;
 import com.atlas.common.crypto.random.SecureRandomUtils;
 import com.atlas.common.redis.utils.RedisHelper;
@@ -36,6 +40,7 @@ public class CasService {
     private final RedisHelper redisHelper;
 
     private final UserInfoService userInfoService;
+    private final SessionAssuranceService sessions;
 
     private final CasRegisteredClientService casRegisteredClientService;
 
@@ -54,7 +59,8 @@ public class CasService {
                       UserInfoService userInfoService,
                       CasRegisteredClientService casRegisteredClientService,
                       CasProxyGrantingTicketRepository casProxyGrantingTicketRepository,
-                      RestClient defaultRestClient) {
+                      SessionAssuranceService sessions, RestClient defaultRestClient) {
+        this.sessions = sessions;
         this.redisHelper = redisHelper;
         this.userInfoService = userInfoService;
         this.casRegisteredClientService = casRegisteredClientService;
@@ -64,11 +70,12 @@ public class CasService {
 
 
     // 签发 CAS Service Ticket。
-    public String issueServiceTicket(String service, Long userId) {
+    public String issueServiceTicket(String service, SecurityUser user) {
+        Long userId = user.getId();
         if (service == null || service.isBlank() || userId == null) {
             throw new CasAuthenticationException(AuthErrorCode.CAS_INVALID_REQUEST, service);
         }
-        return issueTicket(CasTicketType.SERVICE, service, userId, List.of());
+        return issueTicket(CasTicketType.SERVICE, service, userId, List.of(), sessions.current(user));
     }
 
     // 签发 CAS 代理 Ticket
@@ -93,7 +100,7 @@ public class CasService {
         proxies.add(pgtContext.service());
 
         // 统一签发 PT。
-        return issueTicket(CasTicketType.PROXY, targetService, pgtContext.userId(), proxies);
+        return issueTicket(CasTicketType.PROXY, targetService, pgtContext.userId(), proxies, pgtContext.assurance());
     }
 
     // 验证 CAS Service Ticket。
@@ -124,10 +131,10 @@ public class CasService {
         // 可选：申请 PGT
         String pgtIou = null;
         if (StringUtils.hasText(validationRequest.pgtUrl())) {
-            pgtIou = issueProxyGrantingTicket(context.userId(), casRegisteredClient, validationRequest.pgtUrl());
+            pgtIou = issueProxyGrantingTicket(context.userId(), casRegisteredClient, validationRequest.pgtUrl(), context.assurance());
         }
 
-        return createServiceResponse(userInfo, casRegisteredClient, version, pgtIou, List.of());
+        return createServiceResponse(userInfo, casRegisteredClient, version, pgtIou, List.of(), context.assurance());
     }
 
     // 验证 CAS Service Proxy Ticket。
@@ -157,11 +164,11 @@ public class CasService {
         }
 
         // 返回用户信息及代理链。
-        return createServiceResponse(userInfo, casRegisteredClient, version, null, context.proxies());
+        return createServiceResponse(userInfo, casRegisteredClient, version, null, context.proxies(), context.assurance());
     }
 
     // 签发 Proxy Granting Ticket
-    private String issueProxyGrantingTicket(Long userId, CasRegisteredClient client, String pgtUrl) {
+    private String issueProxyGrantingTicket(Long userId, CasRegisteredClient client, String pgtUrl, AuthAssuranceContext assurance) {
         // 检查客户端是否开启代理认证
         if (!Boolean.TRUE.equals(client.getProxyEnabled())) {
             throw new CasAuthenticationException(AuthErrorCode.CAS_INVALID_REQUEST, pgtUrl);
@@ -180,7 +187,8 @@ public class CasService {
                 userId,
                 client.getService(),
                 pgtUrl,
-                List.of()
+                List.of(),
+                assurance
         );
         // 保存PGT
         casProxyGrantingTicketRepository.save(context);
@@ -209,13 +217,13 @@ public class CasService {
 
     }
 
-    private String issueTicket(CasTicketType type, String service, Long userId, List<String> proxies) {
+    private String issueTicket(CasTicketType type, String service, Long userId, List<String> proxies, AuthAssuranceContext assurance) {
         if (type == null || !StringUtils.hasText(service) || userId == null) {
             throw new CasAuthenticationException(AuthErrorCode.CAS_INVALID_REQUEST, service);
         }
         String ticket = type.getPrefix() + SecureRandomUtils.generate(32);
         String key = buildKey(ticket, service);
-        CasTicketContext context = new CasTicketContext(userId, proxies == null ? List.of() : List.copyOf(proxies));
+        CasTicketContext context = new CasTicketContext(userId, proxies == null ? List.of() : List.copyOf(proxies), assurance);
         boolean success = redisHelper.setIfAbsent(key, context, type.getTtl());
         if (!success) {
             throw new AuthServiceException("CAS Service Ticket already exists");
@@ -241,7 +249,7 @@ public class CasService {
      * CAS 2.0：返回 user。
      * CAS 3.0：返回 user 和 attributes。
      */
-    private String createServiceResponse(UserInfo userInfo, CasRegisteredClient casRegisteredClient, CasProtocolVersion version, String pgtIou, List<String> proxies) {
+    private String createServiceResponse(UserInfo userInfo, CasRegisteredClient casRegisteredClient, CasProtocolVersion version, String pgtIou, List<String> proxies, AuthAssuranceContext assurance) {
         try {
             StringWriter writer = new StringWriter();
             XMLStreamWriter xml = XMLOutputFactory.newFactory().createXMLStreamWriter(writer);
@@ -280,7 +288,7 @@ public class CasService {
 
             // CAS 3.0 返回用户属性
             if (version == CasProtocolVersion.CAS_3) {
-                writeAttributes(xml, userInfo, casRegisteredClient);
+                writeAttributes(xml, userInfo, casRegisteredClient, assurance);
             }
 
             xml.writeEndElement();
@@ -376,8 +384,14 @@ public class CasService {
     /**
      * 写入 CAS 3.0 用户属性。
      */
-    private void writeAttributes(XMLStreamWriter xml, UserInfo userInfo, CasRegisteredClient casRegisteredClient) throws XMLStreamException {
-        Map<String, Object> attributes = userInfo.attributes();
+    private void writeAttributes(XMLStreamWriter xml, UserInfo userInfo, CasRegisteredClient casRegisteredClient,
+                                 AuthAssuranceContext assurance) throws XMLStreamException {
+        Map<String, Object> attributes = new LinkedHashMap<>(userInfo.attributes());
+        if (assurance != null && assurance.userId().toString().equals(userInfo.sub())) {
+            attributes.put("acr", assurance.acr());
+            attributes.put("amr", assurance.methods());
+            attributes.put("auth_time", assurance.authenticatedAt());
+        }
 
         Map<String, String> mappings = Optional.ofNullable(casRegisteredClient.getAttributeMappings()).orElse(Collections.emptyMap());
 

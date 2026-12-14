@@ -5,6 +5,8 @@ import com.atlas.auth.service.UserService;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.authentication.AccountStatusUserDetailsChecker;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
@@ -35,9 +37,18 @@ final class QrAuthorizationRequestConverter implements AuthenticationConverter {
             throw new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_REQUEST);
         }
 
-        Long userId = qrAuthService.verifyAndConsumeScene(scenes[0], token);
-        UserDetails user = userService.loadUserByUserId(userId);
-        Authentication principal = UsernamePasswordAuthenticationToken.authenticated(user, null, user.getAuthorities());
+        var scene = qrAuthService.verifyAndConsumeScene(scenes[0], token);
+        UserDetails user = userService.loadUserByUserId(scene.userId());
+        try {
+            new AccountStatusUserDetailsChecker().check(user);
+        } catch (AuthenticationException ex) {
+            throw new OAuth2AuthenticationException(OAuth2ErrorCodes.ACCESS_DENIED);
+        }
+        var principal = UsernamePasswordAuthenticationToken.authenticated(user, null, user.getAuthorities());
+        principal.eraseCredentials();
+        if (scene.assurance() != null && scene.userId().equals(scene.assurance().userId())) {
+            principal.setDetails(scene);
+        }
 
         // 仅替换本次授权请求的身份，交给标准 Provider 校验并签发授权码。
         var parameters = new HashMap<>(token.getAdditionalParameters());

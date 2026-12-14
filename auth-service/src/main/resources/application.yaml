@@ -35,8 +35,8 @@ spring:
 
 
 security:
-  issuer-url: https://atlas.ys0921.sbs:4443/api/auth
-  ui-url: https://atlas.ys0921.sbs:4443
+  issuer-url: https://atlas.ys0921.top:4443/api/auth
+  ui-url: https://atlas.ys0921.top:4443
   saml2:
     sp:
       authenticate-url: ${security.issuer-url}/saml2/authenticate/{registrationId}

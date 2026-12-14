@@ -97,6 +97,29 @@ const ThirdPartyLogin = () => {
                             </motion.div>
                         </Tooltip>
 
+                        <Tooltip title='支付宝'>
+                            <motion.div {...iconHoverAnimation} style={{ width: ICON_SIZE, display: 'flex', justifyContent: 'center' }}>
+                                <AlipayCircleOutlined
+                                    style={{ fontSize: 24, color: '#1677FF', cursor: 'pointer', transition: 'all 0.2s ease' }}
+                                    onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; }}
+                                    onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; }}
+                                    onClick={() => authorizeCodeLogin('alipay', 'OAUTH2')}
+                                />
+                            </motion.div>
+                        </Tooltip>
+
+                        <Tooltip title='Google'>
+                            <motion.div {...iconHoverAnimation} style={{ width: ICON_SIZE, display: 'flex', justifyContent: 'center' }}>
+                                <GoogleOutlined
+                                    style={{ fontSize: 22, color: '#EA4335', cursor: 'pointer', transition: 'all 0.2s ease' }}
+                                    onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; }}
+                                    onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; }}
+                                    onClick={() => authorizeCodeLogin('google', 'OIDC')}
+                                    title="Google"
+                                />
+                            </motion.div>
+                        </Tooltip>
+
                         <Tooltip title='Atlas'>
                             <motion.div {...iconHoverAnimation} style={{ width: ICON_SIZE, display: 'flex', justifyContent: 'center' }}>
                                 <AtlasLogo
@@ -114,45 +137,22 @@ const ThirdPartyLogin = () => {
                             </motion.div>
                         </Tooltip>
 
-                        <Tooltip title='Google'>
-                            <motion.div {...iconHoverAnimation} style={{ width: ICON_SIZE, display: 'flex', justifyContent: 'center' }}>
-                                <GoogleOutlined
-                                    style={{ fontSize: 22, color: '#EA4335', cursor: 'pointer', transition: 'all 0.2s ease' }}
-                                    onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; }}
-                                    onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; }}
-                                    onClick={() => authorizeCodeLogin('google', 'OIDC')}
-                                    title="Google"
-                                />
-                            </motion.div>
-                        </Tooltip>
 
-
-                        <Tooltip title='支付宝'>
-                            <motion.div {...iconHoverAnimation} style={{ width: ICON_SIZE, display: 'flex', justifyContent: 'center' }}>
-                                <AlipayCircleOutlined
-                                    style={{ fontSize: 24, color: '#1677FF', cursor: 'pointer', transition: 'all 0.2s ease' }}
-                                    onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; }}
-                                    onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; }}
-                                    onClick={() => authorizeCodeLogin('alipay', 'OAUTH2')}
-                                />
-                            </motion.div>
-                        </Tooltip>
-
-                        <Tooltip title='Auth0'>
-                            <motion.div {...iconHoverAnimation} style={{ width: ICON_SIZE, display: 'flex', justifyContent: 'center' }}>
-                                <Auth0Icon
-                                    style={{
-                                        width: '22px',
-                                        height: '22px',
-                                        cursor: 'pointer',
-                                        transition: 'all 0.2s ease',
-                                    }}
-                                    onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; }}
-                                    onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; }}
-                                    onClick={() => authorizeCodeLogin('auth0', 'SAML2')}
-                                />
-                            </motion.div>
-                        </Tooltip>
+                        {/*<Tooltip title='Auth0'>*/}
+                        {/*    <motion.div {...iconHoverAnimation} style={{ width: ICON_SIZE, display: 'flex', justifyContent: 'center' }}>*/}
+                        {/*        <Auth0Icon*/}
+                        {/*            style={{*/}
+                        {/*                width: '22px',*/}
+                        {/*                height: '22px',*/}
+                        {/*                cursor: 'pointer',*/}
+                        {/*                transition: 'all 0.2s ease',*/}
+                        {/*            }}*/}
+                        {/*            onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; }}*/}
+                        {/*            onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; }}*/}
+                        {/*            onClick={() => authorizeCodeLogin('auth0', 'SAML2')}*/}
+                        {/*        />*/}
+                        {/*    </motion.div>*/}
+                        {/*</Tooltip>*/}
 
                         <div style={{ width: '5px', flexShrink: 0 }} />
 

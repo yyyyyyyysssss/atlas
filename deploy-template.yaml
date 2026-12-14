@@ -102,6 +102,10 @@ spec:
             - name: atlas-keystore            # 卷名称，必须与 volumes 中定义的 name 一致
               mountPath: /etc/atlas/keystore  # Secret 文件在容器内的挂载目录
               readOnly: true                  # 只读挂载，防止容器修改密钥文件
+            # 2. 新增的 CA 证书挂载
+            - name: atlas-certificates
+              mountPath: /etc/atlas/certificates
+              readOnly: true
             # 日志目录
             - name: log-path
               mountPath: /var/log
@@ -112,6 +116,12 @@ spec:
             items:
               - key: atlas.p12 # Secret 内部的 Key 名称
                 path: atlas.p12 # 挂载后生成的文件名
+        - name: atlas-certificates # 必须与 volumeMounts.name 一致
+          secret:
+            secretName: atlas-certificates # Kubernetes Secret 资源名称
+            items:
+              - key: atlas-ca.p12 # Secret 内部的 Key 名称
+                path: atlas-ca.p12 # 挂载后生成的文件名
         - name: log-path
           emptyDir: {}
 

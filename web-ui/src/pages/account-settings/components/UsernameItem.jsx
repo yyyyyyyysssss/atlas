@@ -59,25 +59,26 @@ const UsernameItem = ({ context, refresh }) => {
             }}
         >
             {/* 左侧：图标 + 标题与描述 */}
-            <Flex gap={16} align="flex-start" style={{ flex: 1 }}>
-                <div style={{ padding: 12, background: token.colorFillAlter, borderRadius: '50%', display: 'flex' }}>
-                    <UserOutlined style={{ color: token.colorPrimary, fontSize: 20 }} />
-                </div>
-                <Flex vertical gap={4}>
-                    <Text strong style={{ fontSize: 16 }}>系统账号</Text>
-                    <Text style={{ color: token.colorTextDescription, fontSize: 14, lineHeight: '22px' }}>
-                        主要用于系统内唯一识别与基础登录。
-                    </Text>
-                    <Text
-                        type="secondary"
-                        style={{
-                            fontSize: 13,
-                            color: !isUsernameModified ? token.colorWarningActive : token.colorTextDisabled
-                        }}
-                    >
+            <Flex gap={14} align="center" style={{ flex: 1 }}>
+                <Flex
+                    align="center"
+                    justify="center"
+                    style={{
+                        width: 40,
+                        height: 40,
+                        background: token.controlItemBgActive,
+                        borderRadius: token.borderRadius,
+                        flexShrink: 0,
+                    }}
+                >
+                    <UserOutlined style={{ color: token.colorPrimary, fontSize: 18 }} />
+                </Flex>
+                <Flex vertical gap={2}>
+                    <Text strong style={{ fontSize: 15 }}>系统账号</Text>
+                    <Text style={{ color: token.colorTextDescription, fontSize: 13, lineHeight: '20px' }}>
                         {!isUsernameModified
-                            ? "⚠️ 账号仅支持修改一次，请谨慎填写。"
-                            : "您已修改过账号，如需再次更改请联系系统管理员。"}
+                            ? '系统内唯一识别标识，仅支持修改一次。'
+                            : '系统内唯一识别标识（已修改过，如需再次更改请联系管理员）。'}
                     </Text>
                 </Flex>
             </Flex>
@@ -86,6 +87,7 @@ const UsernameItem = ({ context, refresh }) => {
             <Flex align="center" gap={12} style={{ justifyContent: 'flex-end'}}>
                 <Input
                     size="middle"
+                    className="atlas-mono"
                     value={editingUsername}
                     disabled={!isUsernameEditing || changeUsernameLoading}
                     onChange={(e) => setEditingUsername(e.target.value.trim())}

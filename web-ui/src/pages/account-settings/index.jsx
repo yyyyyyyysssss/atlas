@@ -1,75 +1,82 @@
-import React, { useEffect, useState } from 'react';
-import { Tabs, Flex, theme } from 'antd';
-import { UserOutlined, SafetyCertificateOutlined, SettingOutlined } from '@ant-design/icons';
-import ProfileTab from './ProfileTab';
-import SecurityTab from './SecurityTab';
-import PreferencesTab from './PreferencesTab';
+import React, { useEffect, useMemo, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useRequest } from 'ahooks';
 import useFullParams from '../../hooks/useFullParams';
+import { fetchAccountSecurity } from '../../services/AccountService';
+import { resolvePersonalPanel } from '../../layouts/personal-shell';
+import Loading from '../../components/loading';
+import OverviewPanel from './OverviewPanel';
+import CredentialsPanel from './CredentialsPanel';
+import MfaPanel from './MfaPanel';
+import ConnectionsPanel from './ConnectionsPanel';
+import ProfilePreferencesPanel from './ProfilePreferencesPanel';
+import './index.css';
 
 const AccountSettings = () => {
-    const { token } = theme.useToken();
+  const navigate = useNavigate();
+  const { panel = 'overview', section } = useFullParams();
 
-    const { panel = 'profile' } = useFullParams()
+  const activePanel = useMemo(
+    () => resolvePersonalPanel(panel, section),
+    [panel, section]
+  );
 
-    const [activeTab, setActiveTab] = useState(panel)
+  const { data: securityData, loading, refresh } = useRequest(fetchAccountSecurity);
 
-    useEffect(() => {
-        setActiveTab(panel)
-    }, [panel])
+  const sectionRefs = useRef({});
+  const setSectionRef = (key) => (element) => {
+    sectionRefs.current[key] = element;
+  };
 
-    return (
-        <Flex justify="center" style={{ width: '100%', minHeight: '100%' }}>
-            <div style={{
-                width: '100%',
-                backgroundColor: token.colorBgContainer,
-                borderRadius: token.borderRadiusLG,
-            }}>
-                <Tabs
-                    tabPosition="left"
-                    activeKey={activeTab}
-                    onChange={setActiveTab}
-                    style={{ height: '100%' }}
-                    tabBarStyle={{
-                        width: 240,
-                        padding: '24px 0',
-                        borderRight: `1px solid ${token.colorBorderSecondary}`
-                    }}
-                    items={[
-                        {
-                            key: 'profile',
-                            label: (
-                                <Flex align="center" gap={12} style={{ padding: '4px 8px' }}>
-                                    <UserOutlined style={{ fontSize: 16 }} />
-                                    <span style={{ fontSize: 15 }}>个人资料</span>
-                                </Flex>
-                            ),
-                            children: <div style={{ padding: '32px 48px' }}><ProfileTab onNavigateToSecurity={() => setActiveTab('security')} /></div>,
-                        },
-                        {
-                            key: 'security',
-                            label: (
-                                <Flex align="center" gap={12} style={{ padding: '4px 8px' }}>
-                                    <SafetyCertificateOutlined style={{ fontSize: 16 }} />
-                                    <span style={{ fontSize: 15 }}>安全设置</span>
-                                </Flex>
-                            ),
-                            children: <div style={{ padding: '32px 48px' }}><SecurityTab /></div>,
-                        },
-                        {
-                            key: 'preferences',
-                            label: (
-                                <Flex align="center" gap={12} style={{ padding: '4px 8px' }}>
-                                    <SettingOutlined style={{ fontSize: 16 }} />
-                                    <span style={{ fontSize: 15 }}>偏好设置</span>
-                                </Flex>
-                            ),
-                            children: <div style={{ padding: '32px 48px' }}><PreferencesTab /></div>,
-                        }
-                    ]}
-                />
-            </div>
-        </Flex>
-    );
+  useEffect(() => {
+    if (loading || !securityData || !section) {
+      return;
+    }
+    const target = sectionRefs.current[section];
+    if (target) {
+      target.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    }
+  }, [loading, securityData, section, activePanel]);
+
+  const needsSecurityData = ['overview', 'credentials', 'mfa', 'connections'].includes(activePanel);
+
+  return (
+    <Loading spinning={needsSecurityData && (loading || !securityData)} tip="正在载入安全配置...">
+      {activePanel === 'overview' && (
+        <OverviewPanel context={securityData} />
+      )}
+      {activePanel === 'credentials' && (
+        <CredentialsPanel
+          context={securityData}
+          refresh={refresh}
+          setSectionRef={setSectionRef}
+        />
+      )}
+      {activePanel === 'mfa' && (
+        <MfaPanel
+          context={securityData}
+          refresh={refresh}
+          setSectionRef={setSectionRef}
+        />
+      )}
+      {activePanel === 'connections' && (
+        <ConnectionsPanel
+          context={securityData}
+          refresh={refresh}
+          setSectionRef={setSectionRef}
+        />
+      )}
+      {activePanel === 'profile' && (
+        <ProfilePreferencesPanel
+          initialSubTab={panel === 'preferences' ? 'preferences' : 'profile'}
+          onNavigateToSecurity={() => navigate('/account/settings?panel=credentials')}
+        />
+      )}
+    </Loading>
+  );
 };
 
 export default AccountSettings;

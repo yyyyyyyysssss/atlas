@@ -45,7 +45,7 @@ const ProjectShortcutCard = ({ limit = 3 }) => {
                     <span>快速访问</span>
                 </Space>
             }
-            variant="borderless"
+            style={{ border: `1px solid ${token.colorBorderSecondary}` }}
         >
             <Row gutter={[16, 16]}>
                 {/* 项目列表渲染 */}

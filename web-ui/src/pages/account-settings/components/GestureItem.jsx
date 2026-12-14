@@ -71,15 +71,25 @@ const GestureItem = ({ context, refresh }) => {
 
     return (
         <>
-            <Flex justify="space-between" align="center" style={{ padding: '20px 0', borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
-                <Flex gap={16} align="flex-start" style={{ flex: 1 }}>
-                    <div style={{ padding: 12, background: token.colorFillAlter, borderRadius: '50%' }}>
-                        <Grid3x3 style={{ color: token.colorPrimary, fontSize: 20 }} />
-                    </div>
-                    <Flex vertical gap={4}>
-                        <Text strong style={{ fontSize: 16 }}>手势密码</Text>
-                        <Text type="secondary" style={{ fontSize: 14 }}>
-                            {gestureEnabled ? '已开启。可通过绘制手势轨迹快速完成二次身份验证。' : '未开启。开启后可通过手势轨迹进行多因素安全校验。'}
+            <Flex justify="space-between" align="center" style={{ padding: '14px 0 18px', borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
+                <Flex gap={14} align="center" style={{ flex: 1 }}>
+                    <Flex
+                        align="center"
+                        justify="center"
+                        style={{
+                            width: 40,
+                            height: 40,
+                            background: gestureEnabled ? token.controlItemBgActive : token.colorFillAlter,
+                            borderRadius: token.borderRadius,
+                            flexShrink: 0,
+                        }}
+                    >
+                        <Grid3x3 size={18} style={{ color: gestureEnabled ? token.colorPrimary : token.colorTextSecondary }} />
+                    </Flex>
+                    <Flex vertical gap={2}>
+                        <Text strong style={{ fontSize: 15 }}>手势密码</Text>
+                        <Text type="secondary" style={{ fontSize: 13 }}>
+                            {gestureEnabled ? '已开启。可通过绘制手势轨迹快速完成二次身份验证。' : '未开启。开启后可作为未绑定 TOTP 时的次选二次校验手段。'}
                         </Text>
                     </Flex>
                 </Flex>

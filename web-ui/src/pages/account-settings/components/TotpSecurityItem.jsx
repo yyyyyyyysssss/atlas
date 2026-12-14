@@ -134,10 +134,14 @@ const TotpSecurityItem = ({ context, refresh }) => {
 
     // ==================== 样式计算 ====================
     const iconWrapperStyle = {
-        padding: 12,
-        background: token.colorFillAlter,
-        borderRadius: '50%',
-        display: 'flex'
+        width: 40,
+        height: 40,
+        background: totpEnabled ? token.controlItemBgActive : token.colorFillAlter,
+        borderRadius: token.borderRadius,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        flexShrink: 0,
     };
 
     return (
@@ -146,20 +150,20 @@ const TotpSecurityItem = ({ context, refresh }) => {
                 justify="space-between"
                 align="center"
                 style={{
-                    padding: '20px 0',
+                    padding: '14px 0 18px',
                     borderBottom: `1px solid ${token.colorBorderSecondary}`
                 }}
             >
-                <Flex gap={16} align="flex-start" style={{ flex: 1 }}>
+                <Flex gap={14} align="center" style={{ flex: 1 }}>
                     <div style={iconWrapperStyle}>
-                        <MobileOutlined style={{ color: totpEnabled ? token.colorPrimary : token.colorWarning, fontSize: 20 }} />
+                        <MobileOutlined style={{ color: totpEnabled ? token.colorPrimary : token.colorTextSecondary, fontSize: 18 }} />
                     </div>
-                    <Flex vertical gap={4}>
-                        <Text strong style={{ fontSize: 16 }}>身份验证器应用程序</Text>
-                        <Text style={{ color: token.colorTextDescription, fontSize: 14, lineHeight: '22px' }}>
+                    <Flex vertical gap={2}>
+                        <Text strong style={{ fontSize: 15 }}>身份验证器 (TOTP)</Text>
+                        <Text style={{ color: token.colorTextDescription, fontSize: 13, lineHeight: '20px' }}>
                             {totpEnabled
                                 ? '已开启。登录时需要输入身份验证器 (如 Google Authenticator) 生成的 6 位动态码。'
-                                : '未开启。极大地提高您的账号安全性，防止密码泄露。'}
+                                : '未开启。开启后可极大提高账号安全性，防范密码泄露风险。'}
                         </Text>
                     </Flex>
                 </Flex>

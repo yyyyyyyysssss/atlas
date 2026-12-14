@@ -56,27 +56,36 @@ const HeaderCard = () => {
   }
 
   return (
-    <Card variant="borderless">
+    <Card
+      style={{
+        border: `1px solid ${token.colorBorderSecondary}`,
+        background: `linear-gradient(135deg, ${token.colorBgContainer} 0%, ${token.colorBgContainer} 68%, ${token.controlItemBgActive} 100%)`,
+      }}
+    >
       <Flex align="center" justify="space-between" wrap="wrap" gap="middle">
         <Flex align="center" gap="large">
           <Badge dot status="processing" color={token.colorPrimary}>
             <Avatar
-              size={72}
+              size={64}
               src={avatar}
-              style={{ border: `2px solid ${token.colorPrimaryBg}` }}
+              style={{ border: `2px solid ${token.colorBorderSecondary}` }}
             />
           </Badge>
-          <Flex gap={10} vertical>
-            <Title level={3} style={{ margin: 0 }}>
-              {greeting}，{fullName}。
+          <Flex gap={6} vertical>
+            <Title level={4} style={{ margin: 0, fontWeight: 600 }}>
+              {greeting}，{fullName}
             </Title>
             <Text type="secondary">
               {renderSubTitle()}
             </Text>
           </Flex>
         </Flex>
-        <Flex gap={48}>
-          <Statistic title="未读消息" value={notificationUnreadCount} valueStyle={{ color: token.colorPrimary, textAlign: 'center', }} />
+        <Flex gap={36} align="center">
+          <Statistic
+            title="未读消息"
+            value={notificationUnreadCount}
+            valueStyle={{ color: token.colorPrimary, textAlign: 'center', fontWeight: 600 }}
+          />
         </Flex>
       </Flex>
     </Card>

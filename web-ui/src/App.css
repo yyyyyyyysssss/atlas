@@ -2,52 +2,51 @@
   background: var(--color-primary) !important;
 }
 
+.atlas-mono {
+  font-family: ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+}
 
 /* --- 基础浮动原子类 --- */
 .atlas-float-trigger {
-  /* 必须属性：确保位移平滑且无边框干扰 */
-  border: none !important;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1) !important;
+  transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease !important;
   position: relative;
   cursor: pointer;
 }
 
-/* 悬浮态：多层柔和阴影 + 位移 */
 .atlas-float-trigger:hover {
-  transform: translateY(-3px);
-  /* 亮色模式下的层次感阴影 */
-  box-shadow: 
-    0 12px 24px -10px rgba(0, 0, 0, 0.08), 
-    0 8px 16px -8px rgba(0, 0, 0, 0.05) !important;
+  transform: translateY(-2px);
+  border-color: var(--ant-color-primary-border) !important;
+  box-shadow: var(--ant-box-shadow) !important;
 }
 
-/* 点击态：模拟物理压实感 */
 .atlas-float-trigger:active {
-  /* 关键：不要回到 -1px，回到 0 或 1px 更有“踩实”的感觉 */
-  transform: translateY(1px) !important; 
-  /* 阴影瞬间收敛，模拟贴地感 */
-  box-shadow: 0 2px 5px -1px rgba(0, 0, 0, 0.1) !important;
-  /* 缩短过渡时间，让反馈更灵敏 */
-  transition: transform 0.1s ease-out, box-shadow 0.1s ease-out !important;
+  transform: translateY(0) !important;
+  transition: transform 0.1s ease-out !important;
 }
 
-/* --- 暗色模式适配 (至关重要) --- */
-/* 当 antd 切换到暗色算法时，阴影需要更深且范围更大 */
-[data-theme='dark'] .atlas-float-trigger:hover {
-  box-shadow: 
-    0 16px 32px -8px rgba(0, 0, 0, 0.5), 
-    0 8px 16px -8px rgba(0, 0, 0, 0.4) !important;
+/* 现代卡片悬浮态 */
+.atlas-surface-card {
+  border: 1px solid var(--ant-color-border-secondary);
+  background: var(--ant-color-bg-container);
+  border-radius: var(--ant-border-radius-lg);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
 }
 
+.atlas-surface-card--interactive {
+  cursor: pointer;
+}
+
+.atlas-surface-card--interactive:hover {
+  border-color: var(--ant-color-border);
+  box-shadow: var(--ant-box-shadow);
+}
 
 /* 强制捕获菜单项在点击按下时的背景 */
-.ant-menu-dark .ant-menu-item:active, 
+.ant-menu-dark .ant-menu-item:active,
 .ant-menu-dark .ant-menu-submenu-title:active {
-  background-color: #3A3A3A !important; /* 或者使用 var(--ant-control-item-bg-hover) */
+  background-color: var(--ant-control-item-bg-hover) !important;
 }
 
-/* 如果是选中的项被按下，保持它的选中色 */
 .ant-menu-dark .ant-menu-item-selected:active {
-  background-color: var(--color-primary) !important; 
-  opacity: 0.8; /* 按下时稍微给一点透明度反馈，就不会觉得死板 */
+  background-color: var(--ant-control-item-bg-active-hover) !important;
 }

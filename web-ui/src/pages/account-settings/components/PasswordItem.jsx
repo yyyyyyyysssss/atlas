@@ -96,17 +96,27 @@ const PasswordItem = ({ context, refresh }) => {
     return (
         <>
             <Flex justify="space-between" align="center" style={{ padding: '20px 0', borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
-                <Flex gap={16} align="flex-start" style={{ flex: 1 }}>
-                    <div style={{ padding: 12, background: token.colorFillAlter, borderRadius: '50%' }}>
-                        <LockOutlined style={{ color: token.colorPrimary, fontSize: 20 }} />
-                    </div>
-                    <Flex vertical gap={4}>
-                        <Text strong style={{ fontSize: 16 }}>登录密码</Text>
-                        <Text type="secondary" style={{ fontSize: 14 }}>{passwordSet ? '已设置。建议定期更改以提升安全性。' : '未设置。请尽快设置以保护账号。'}</Text>
+                <Flex gap={14} align="center" style={{ flex: 1 }}>
+                    <Flex
+                        align="center"
+                        justify="center"
+                        style={{
+                            width: 40,
+                            height: 40,
+                            background: passwordSet ? token.controlItemBgActive : token.colorFillAlter,
+                            borderRadius: token.borderRadius,
+                            flexShrink: 0,
+                        }}
+                    >
+                        <LockOutlined style={{ color: passwordSet ? token.colorPrimary : token.colorTextSecondary, fontSize: 18 }} />
+                    </Flex>
+                    <Flex vertical gap={2}>
+                        <Text strong style={{ fontSize: 15 }}>登录密码</Text>
+                        <Text type="secondary" style={{ fontSize: 13 }}>{passwordSet ? '已设置安全密码，建议定期更换或配合 Passkey 使用。' : '未设置登录密码，建议尽快初始化密码以保护账号。'}</Text>
                     </Flex>
                 </Flex>
                 <Button type={passwordSet ? "default" : "primary"} onClick={handleOpenModal}>
-                    {passwordSet ? '修改密码' : '设置密码'}
+                    {passwordSet ? '更改密码' : '设置密码'}
                 </Button>
             </Flex>
 

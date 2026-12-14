@@ -30,10 +30,14 @@ const BackupCodeSecurityItem = ({ context, refresh }) => {
 
     // 图标外圈样式
     const iconWrapperStyle = {
-        padding: 12,
-        background: token.colorFillAlter,
-        borderRadius: '50%',
+        width: 40,
+        height: 40,
+        background: totpEnabled ? token.controlItemBgActive : token.colorFillAlter,
+        borderRadius: token.borderRadius,
         display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        flexShrink: 0,
         opacity: totpEnabled ? 1 : 0.6
     };
 
@@ -52,18 +56,18 @@ const BackupCodeSecurityItem = ({ context, refresh }) => {
                 justify="space-between"
                 align="center"
                 style={{
-                    padding: '20px 0',
+                    padding: '14px 0 18px',
                     borderBottom: `1px solid ${token.colorBorderSecondary}`
                 }}
             >
-                <Flex gap={16} align="flex-start" style={{ flex: 1 }}>
+                <Flex gap={14} align="center" style={{ flex: 1 }}>
                     <div style={iconWrapperStyle}>
-                        <FileProtectOutlined style={{ color: totpEnabled ? token.colorPrimary : token.colorTextDisabled, fontSize: 20 }} />
+                        <FileProtectOutlined style={{ color: totpEnabled ? token.colorPrimary : token.colorTextDisabled, fontSize: 18 }} />
                     </div>
-                    <Flex vertical gap={4}>
+                    <Flex vertical gap={2}>
                         <Space size={8}>
-                            <Text strong style={{ fontSize: 16, color: totpEnabled ? token.colorText : token.colorTextDisabled }}>
-                                备份码
+                            <Text strong style={{ fontSize: 15, color: totpEnabled ? token.colorText : token.colorTextDisabled }}>
+                                备用恢复码
                             </Text>
                             {totpEnabled && backupCodeGenerated && (
                                 <Badge
@@ -76,7 +80,7 @@ const BackupCodeSecurityItem = ({ context, refresh }) => {
                             )}
                         </Space>
 
-                        <Text style={{ color: totpEnabled ? token.colorTextDescription : token.colorTextDisabled, fontSize: 14, lineHeight: '22px' }}>
+                        <Text style={{ color: totpEnabled ? token.colorTextDescription : token.colorTextDisabled, fontSize: 13, lineHeight: '20px' }}>
                             {backupCodeGenerated
                                 ? '已生成。当您丢失移动设备或无法使用身份验证器时，这是您重新访问账号的唯一方式。'
                                 : (totpEnabled

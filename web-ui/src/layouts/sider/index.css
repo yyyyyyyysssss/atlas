@@ -1,0 +1,23 @@
+.atlas-console-sider-menu .ant-menu-item-group-title {
+  padding: 14px 16px 6px !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ant-color-text-tertiary) !important;
+  line-height: 16px !important;
+}
+
+.atlas-console-sider-menu .ant-menu-item-group:first-child .ant-menu-item-group-title {
+  padding-top: 4px !important;
+}
+
+.atlas-console-sider-menu .ant-menu-item {
+  font-size: 13.5px;
+  font-weight: 500;
+  margin-block: 2px !important;
+}
+
+.atlas-console-sider-menu .ant-menu-item-selected {
+  font-weight: 600;
+}

@@ -8,6 +8,7 @@ import { switchColorPrimary } from '../../../redux/slices/userSlice';
 import { useRequest } from 'ahooks';
 
 export const COLOR_PRIMARY_OPTIONS = [
+    { color: '#4F46E5', label: '靛蓝' },
     { color: '#1DA57A', label: '晨露' },
     { color: '#2D9CDB', label: '拂晓' },
     { color: '#D94F4F', label: '薄暮' },

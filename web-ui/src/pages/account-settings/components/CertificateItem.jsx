@@ -115,7 +115,7 @@ const getCertificateStatus = (item) => {
     }
 };
 
-const CertificateItem = ({ context, refresh }) => {
+const CertificateItem = ({ context, refresh, layout = 'list' }) => {
     const { token } = theme.useToken();
     const { message } = App.useApp();
 
@@ -274,7 +274,112 @@ const CertificateItem = ({ context, refresh }) => {
 
     const isBindLoading = bindCertificateLoading || bindCertificateGenerateLoading || unbindCertificateLoading
 
+    const cardBody = layout === 'card' ? (
+        <div
+            className="atlas-surface-card"
+            style={{
+                padding: 20,
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                gap: 16,
+                height: '100%',
+                borderTop: `3px solid ${isBound ? token.colorPrimary : token.colorBorderSecondary}`,
+            }}
+        >
+            <Flex vertical gap={14}>
+                <Flex align="center" gap={12}>
+                    <Flex
+                        align="center"
+                        justify="center"
+                        style={{
+                            width: 40,
+                            height: 40,
+                            borderRadius: token.borderRadius,
+                            background: isBound ? token.controlItemBgActive : token.colorFillAlter,
+                            color: isBound ? token.colorPrimary : token.colorTextSecondary,
+                            flexShrink: 0,
+                        }}
+                    >
+                        <Key size={20} />
+                    </Flex>
+                    <Flex vertical gap={2}>
+                        <Text strong style={{ fontSize: 15 }}>数字证书 (mTLS / X.509)</Text>
+                        <Text type="secondary" style={{ fontSize: 12 }}>
+                            {isBound ? `已签发 · ${certificates.length} 张客户端证书` : '未绑定 · 支持 CSR 或 PKCS#12'}
+                        </Text>
+                    </Flex>
+                </Flex>
+
+                {isBound ? (
+                    <Flex vertical gap={8}>
+                        {certificates.map((item) => {
+                            const status = getCertificateStatus(item);
+                            return (
+                                <Flex
+                                    key={item.id}
+                                    align="center"
+                                    justify="space-between"
+                                    gap={8}
+                                    style={{
+                                        padding: '8px 10px',
+                                        borderRadius: token.borderRadiusSM,
+                                        background: token.colorFillAlter,
+                                        border: `1px solid ${token.colorBorderSecondary}`,
+                                    }}
+                                >
+                                    <Flex vertical gap={2} style={{ minWidth: 0, flex: 1 }}>
+                                        <Flex align="center" gap={6} wrap="wrap">
+                                            <Text strong ellipsis style={{ fontSize: 13 }}>
+                                                {item.label || '未命名证书'}
+                                            </Text>
+                                            {status ? (
+                                                <Tag color={status.color} bordered={false} style={{ marginInlineEnd: 0, fontSize: 11 }}>
+                                                    {status.text}
+                                                </Tag>
+                                            ) : (
+                                                <Tag color="success" bordered={false} style={{ marginInlineEnd: 0, fontSize: 11 }}>
+                                                    有效
+                                                </Tag>
+                                            )}
+                                        </Flex>
+                                        <Text type="secondary" className="atlas-mono" ellipsis style={{ fontSize: 11 }}>
+                                            有效期至 {item.notAfter || '-'}
+                                        </Text>
+                                    </Flex>
+                                    <Button
+                                        type="text"
+                                        danger
+                                        size="small"
+                                        aria-label="移除数字证书"
+                                        icon={<Trash2 size={14} />}
+                                        onClick={(e) => handleUnbind(item, e)}
+                                    />
+                                </Flex>
+                            );
+                        })}
+                    </Flex>
+                ) : (
+                    <Text type="secondary" style={{ fontSize: 13, lineHeight: '20px' }}>
+                        签发并绑定客户端数字证书，通过双向 TLS (mTLS) 完成高安全级别身份认证。
+                    </Text>
+                )}
+            </Flex>
+
+            <Button
+                block
+                type={isBound ? 'default' : 'primary'}
+                icon={<Plus size={15} />}
+                onClick={handleBind}
+            >
+                {isBound ? '添加数字证书' : '签发 / 绑定证书'}
+            </Button>
+        </div>
+    ) : null;
+
     return (
+        <>
+        {layout === 'card' ? cardBody : (
         <Flex
             vertical
             style={{
@@ -494,6 +599,8 @@ const CertificateItem = ({ context, refresh }) => {
                     </motion.div>
                 )}
             </AnimatePresence>
+        </Flex>
+        )}
 
             <Modal
                 title={
@@ -811,7 +918,7 @@ const CertificateItem = ({ context, refresh }) => {
                     </SecurityStepVerify>
                 )}
             </Modal>
-        </Flex>
+        </>
     );
 };
 

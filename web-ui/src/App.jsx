@@ -31,212 +31,256 @@ const App = () => {
 
   const language = useSelector(state => state.user.userInfo?.settings?.appearance?.language || 'zh')
 
-  const themeValue = useSelector(state => state.user.userInfo?.settings?.appearance?.theme || 'dark')
+  const themeValue = useSelector(state => state.user.userInfo?.settings?.appearance?.theme || 'light')
 
 
   useEffect(() => {
     document.documentElement.style.setProperty('--color-primary', colorPrimary)
   }, [colorPrimary])
 
-  const activeBgColor = useMemo(() => tinycolor(colorPrimary)
-    .lighten(20)
-    .setAlpha(0.2)
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', themeValue)
+  }, [themeValue])
+
+  const activeBgColorDark = useMemo(() => tinycolor(colorPrimary)
+    .lighten(8)
+    .setAlpha(0.18)
     .toString(), [colorPrimary]
   )
 
-  const hoverAndActiveBgColor = useMemo(() =>
-    tinycolor(activeBgColor)
-      .darken(10)   // 将激活状态颜色稍微加深
-      .setAlpha(0.3) // 增加透明度
+  const hoverAndActiveBgColorDark = useMemo(() =>
+    tinycolor(colorPrimary)
+      .lighten(8)
+      .setAlpha(0.26)
       .toString(),
-    [activeBgColor]
-  );
+    [colorPrimary]
+  )
 
+  const activeBgColorLight = useMemo(() => tinycolor(colorPrimary)
+    .setAlpha(0.09)
+    .toString(), [colorPrimary]
+  )
+
+  const hoverAndActiveBgColorLight = useMemo(() => tinycolor(colorPrimary)
+    .setAlpha(0.14)
+    .toString(), [colorPrimary]
+  )
+
+  const fontFamily = "'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
 
   const themeConfig = useMemo(() => ({
     dark: {
+      algorithm: theme.darkAlgorithm,
       cssVar: true,
       token: {
-        colorText: 'rgba(255, 255, 255, 0.88)', // 白色文本
-        colorTextSecondary: 'rgba(255, 255, 255, 0.6)', //第二梯度的文本色
-        colorTextTertiary: 'rgba(255, 255, 255, 0.2)', //第三梯度的文本色
-        colorTextQuaternary: 'rgba(255, 255, 255, 0.18)', // 第四梯度的文本色
-        colorIcon: 'rgba(255, 255, 255, 0.55)', // 图标
-        colorIconHover: 'rgba(255, 255, 255, 0.75)', // 图标悬浮
-        colorSplit: 'rgba(255, 255, 255, 0.06)', // 较浅的分割线颜色
-        colorTextDescription: 'rgba(255, 255, 255, 0.45)', // 较浅的文本描述颜色
-        colorTextDisabled: 'rgba(255, 255, 255, 0.30)', //控制禁用状态下的字体颜色
-        colorPrimary: colorPrimary, // 保持主色一致
-        colorLink: colorPrimary, // 保持链接颜色一致
-        borderRadius: 6, // 圆角
-        fontSize: 14, // 字体大小
-        colorBgContainer: '#252525', // 容器背景色：深色背景
-        colorBgElevated: '#252525', //浮层容器背景色
-        colorFillAlter: 'rgba(255,255,255,0.02)',
-        controlItemBgHover: '#3A3A3A', //控制组件项在鼠标悬浮时的背景颜色。
-        controlItemBgActive: activeBgColor, // 控制组件项在激活状态下的背景颜色
-        controlItemBgActiveHover: hoverAndActiveBgColor, // 控制组件项在鼠标悬浮且激活状态下的背景颜色
-        colorBgContainerDisabled: 'rgba(255, 255, 255, 0.08)', //容器在禁用状态下的背景色
-        colorBorder: 'rgba(255, 255, 255, 0.2)', //边框颜色 
-        colorBorderSecondary: 'rgba(255, 255, 255, 0.06)', //辅助性的边框颜色
-        colorTextPlaceholder: 'rgba(255, 255, 255, 0.18)', // 提示文字
-        controlOutline: 'none', //激活时的轮廓颜色
-        boxShadow: '0 6px 16px 0 rgba(0, 0, 0, 0.2), 0 3px 6px -4px rgba(0, 0, 0, 0.25), 0 9px 28px 8px rgba(0, 0, 0, 0.15)',
-        boxShadowSecondary: '0 6px 16px 0 rgba(0, 0, 0, 0.2), 0 3px 6px -4px rgba(0, 0, 0, 0.25), 0 9px 28px 8px rgba(0, 0, 0, 0.15)',
-        boxShadowTertiary: '0 1px 2px 0 rgba(0, 0, 0, 0.05), 0 1px 4px -1px rgba(0, 0, 0, 0.01), 0 2px 3px 0 rgba(0, 0, 0, 0.1)',
+        fontFamily,
+        colorText: 'rgba(241, 245, 249, 0.92)',
+        colorTextHeading: '#F8FAFC',
+        colorTextSecondary: 'rgba(148, 163, 184, 0.85)',
+        colorTextTertiary: 'rgba(148, 163, 184, 0.52)',
+        colorTextQuaternary: 'rgba(148, 163, 184, 0.32)',
+        colorIcon: 'rgba(148, 163, 184, 0.78)',
+        colorIconHover: '#F8FAFC',
+        colorSplit: 'rgba(255, 255, 255, 0.08)',
+        colorTextDescription: 'rgba(148, 163, 184, 0.75)',
+        colorTextDisabled: 'rgba(148, 163, 184, 0.38)',
+        colorPrimary: colorPrimary,
+        colorLink: colorPrimary,
+        borderRadius: 8,
+        borderRadiusLG: 12,
+        borderRadiusSM: 6,
+        fontSize: 14,
+        colorBgBase: '#0B0E14',
+        colorBgLayout: '#0B0E14',
+        colorBgContainer: '#151A24',
+        colorBgElevated: '#1A202C',
+        colorFillAlter: 'rgba(255, 255, 255, 0.03)',
+        colorFillSecondary: 'rgba(255, 255, 255, 0.06)',
+        colorFillTertiary: 'rgba(255, 255, 255, 0.04)',
+        colorFillQuaternary: 'rgba(255, 255, 255, 0.025)',
+        controlItemBgHover: 'rgba(255, 255, 255, 0.06)',
+        controlItemBgActive: activeBgColorDark,
+        controlItemBgActiveHover: hoverAndActiveBgColorDark,
+        colorBgContainerDisabled: 'rgba(255, 255, 255, 0.05)',
+        colorBorder: 'rgba(255, 255, 255, 0.12)',
+        colorBorderSecondary: 'rgba(255, 255, 255, 0.08)',
+        colorTextPlaceholder: 'rgba(148, 163, 184, 0.42)',
+        controlOutline: 'none',
+        boxShadow: '0 8px 24px -4px rgba(0, 0, 0, 0.45), 0 2px 6px -1px rgba(0, 0, 0, 0.3)',
+        boxShadowSecondary: '0 12px 32px -4px rgba(0, 0, 0, 0.55), 0 4px 12px -2px rgba(0, 0, 0, 0.35)',
+        boxShadowTertiary: '0 1px 2px 0 rgba(0, 0, 0, 0.25)',
       },
       components: {
         Breadcrumb: {
-          linkHoverColor: colorPrimary, // 面包屑链接悬浮颜色
+          linkHoverColor: colorPrimary,
         },
         Table: {
-          headerBg: '#333333', // 表格头部背景色：更暗的背景
-          rowHoverBg: '#333333', // 表格行悬浮背景色：深灰色
-          bodySortBg: '#333333', // 表格排序背景色
-          headerSortActiveBg: '#444444', // 排序头部激活背景色
-          headerSortHoverBg: '#444444', // 排序头部悬浮背景色
-          fixedHeaderSortActiveBg: '#444444', // 固定表头排序激活背景色
+          headerBg: '#111620',
+          rowHoverBg: 'rgba(255, 255, 255, 0.035)',
+          bodySortBg: 'rgba(255, 255, 255, 0.02)',
+          headerSortActiveBg: '#19202E',
+          headerSortHoverBg: '#19202E',
+          fixedHeaderSortActiveBg: '#19202E',
+          borderColor: 'rgba(255, 255, 255, 0.07)',
         },
         Layout: {
-          // 顶部背景色
-          headerBg: '#1c1c1c', // 更深的顶部背景色
-          // 侧边栏背景色
-          siderBg: '#181818', // 侧边栏背景色
-          // 主体部分背景色
-          bodyBg: '#121212', // 主体背景色：深色背景
-          // 顶部高度
-          headerHeight: 64,
-          // 顶部内边距
+          headerBg: '#0F131C',
+          siderBg: '#0F131C',
+          bodyBg: '#0B0E14',
+          headerHeight: 56,
           headerPadding: 0,
         },
         Menu: {
-          // 菜单项背景
-          darkItemBg: '#181818',
-          // 菜单项悬浮背景
-          darkItemHoverBg: '#3A3A3A',
-          // 菜单项背景色
-          darkSubMenuItemBg: '#1f1f1f', // 菜单项背景色，深灰色
-          darkItemSelectedBg: activeBgColor,
-          darkPopupBg: '#181818',
+          darkItemBg: 'transparent',
+          darkItemHoverBg: 'rgba(255, 255, 255, 0.05)',
+          darkSubMenuItemBg: 'transparent',
+          darkItemSelectedBg: activeBgColorDark,
+          darkItemSelectedColor: '#FFFFFF',
+          darkItemColor: 'rgba(148, 163, 184, 0.88)',
+          darkItemHoverColor: '#F8FAFC',
+          darkPopupBg: '#151A24',
+          itemBorderRadius: 8,
+          itemMarginInline: 8,
+          itemHeight: 38,
         },
-        Dropdown: {
-
-        },
-        Tree: {
-
-        },
-        TreeSelect: {
-
+        Card: {
+          colorBgContainer: '#151A24',
+          headerBg: 'transparent',
+          borderRadiusLG: 12,
         },
         Tabs: {
-          cardBg: '#1a1a1a'
+          cardBg: '#11151E',
+          inkBarColor: colorPrimary,
+          itemSelectedColor: '#F8FAFC',
+          itemHoverColor: '#F8FAFC',
         },
         Button: {
-          primaryShadow: '0 2px 0 rgba(5,145,255,0.1)',
-          dangerShadow: '0 2px 0 rgba(0, 0, 0, 0.2)',
+          primaryShadow: 'none',
+          dangerShadow: 'none',
+          defaultBg: 'rgba(255, 255, 255, 0.03)',
+          defaultBorderColor: 'rgba(255, 255, 255, 0.12)',
         },
         Input: {
-
+          colorBgContainer: '#0F131C',
         },
         Select: {
-          colorBgBase: '#1C1C1C',
+          colorBgContainer: '#0F131C',
+          colorBgElevated: '#1A202C',
         },
-        Splitter: {
-
+        Modal: {
+          contentBg: '#151A24',
+          headerBg: '#151A24',
+        },
+        Drawer: {
+          colorBgElevated: '#151A24',
         },
         Segmented: {
-          // 1. 轨道背景色：比容器背景稍深或使用透明白
           trackBg: 'rgba(255, 255, 255, 0.04)',
-
-          // 2. 选中滑块的背景色：建议用稍微亮一点的灰色
-          itemSelectedBg: 'rgba(255, 255, 255, 0.15)',
-
-          // 3. 默认文字颜色：使用你定义的 colorTextSecondary
-          itemColor: 'rgba(255, 255, 255, 0.65)',
-
-          // 4. 悬浮文字颜色：变得更亮
-          itemHoverColor: 'rgba(255, 255, 255, 0.88)',
-
-          // 5. 选中后的文字颜色：保持高亮
-          itemSelectedColor: '#ffffff',
-
-          // 6. 悬浮时的背景颜色
-          itemHoverBg: 'rgba(255, 255, 255, 0.08)',
+          itemSelectedBg: 'rgba(255, 255, 255, 0.12)',
+          itemColor: 'rgba(148, 163, 184, 0.85)',
+          itemHoverColor: '#F8FAFC',
+          itemSelectedColor: '#FFFFFF',
+          itemHoverBg: 'rgba(255, 255, 255, 0.07)',
         },
         Alert: {
-          // 1. Success 成功（微带绿意，低饱和度防刺眼）
-          colorInfoBg: 'rgba(73, 179, 114, 0.1)',
-          colorInfoBorder: 'rgba(73, 179, 114, 0.25)',
-          // 2. Info 信息（贴合你的系统主色，或者是低饱和蓝）
-          colorSuccessBg: 'rgba(56, 158, 248, 0.1)',
-          colorSuccessBorder: 'rgba(56, 158, 248, 0.25)',
-          // 3. Warning 警告（低饱和金黄，具有辨识度但不突兀）
-          colorWarningBg: 'rgba(232, 161, 62, 0.1)',
-          colorWarningBorder: 'rgba(232, 161, 62, 0.25)',
-          // 4. Error 错误（契合解绑/高危的极客红）
-          colorErrorBg: 'rgba(248, 81, 73, 0.1)',
-          colorErrorBorder: 'rgba(248, 81, 73, 0.25)',
-          // 统一调整边框圆角与厚度
-          borderRadiusLG: 6,
+          colorSuccessBg: 'rgba(16, 185, 129, 0.1)',
+          colorSuccessBorder: 'rgba(16, 185, 129, 0.25)',
+          colorInfoBg: 'rgba(99, 102, 241, 0.12)',
+          colorInfoBorder: 'rgba(99, 102, 241, 0.28)',
+          colorWarningBg: 'rgba(245, 158, 11, 0.1)',
+          colorWarningBorder: 'rgba(245, 158, 11, 0.25)',
+          colorErrorBg: 'rgba(239, 68, 68, 0.1)',
+          colorErrorBorder: 'rgba(239, 68, 68, 0.25)',
+          borderRadiusLG: 10,
         },
       },
     },
     light: {
+      algorithm: theme.defaultAlgorithm,
       cssVar: true,
       token: {
-        colorText: 'rgba(0,0,0,0.88)',
-        colorSplit: 'rgba(5,5,5,0.06)',
-        colorTextDescription: 'rgba(0,0,0,0.45)',
+        fontFamily,
+        colorText: '#0F172A',
+        colorTextHeading: '#0F172A',
+        colorTextSecondary: '#475569',
+        colorTextDescription: '#64748B',
+        colorTextTertiary: '#94A3B8',
+        colorSplit: 'rgba(15, 23, 42, 0.07)',
         colorPrimary: colorPrimary,
         colorLink: colorPrimary,
-        borderRadius: 6,
-        colorBgContainer: 'white',
+        borderRadius: 8,
+        borderRadiusLG: 12,
+        borderRadiusSM: 6,
         fontSize: 14,
-        colorBorder: '#d9d9d9',
-        colorBorderSecondary: '#f0f0f0'
+        colorBgLayout: '#F8FAFC',
+        colorBgContainer: '#FFFFFF',
+        colorBgElevated: '#FFFFFF',
+        colorFillAlter: '#F8FAFC',
+        colorFillQuaternary: 'rgba(15, 23, 42, 0.03)',
+        controlItemBgHover: 'rgba(15, 23, 42, 0.045)',
+        controlItemBgActive: activeBgColorLight,
+        controlItemBgActiveHover: hoverAndActiveBgColorLight,
+        colorBorder: '#E2E8F0',
+        colorBorderSecondary: '#EEF2F6',
+        controlOutline: 'none',
+        boxShadow: '0 4px 16px -2px rgba(15, 23, 42, 0.06), 0 2px 4px -2px rgba(15, 23, 42, 0.04)',
+        boxShadowSecondary: '0 10px 28px -4px rgba(15, 23, 42, 0.08), 0 4px 10px -2px rgba(15, 23, 42, 0.04)',
       },
       components: {
         Breadcrumb: {
-          linkHoverColor: colorPrimary
+          linkHoverColor: colorPrimary,
         },
         Table: {
-          headerBg: '#fafafa',
-          rowHoverBg: '#fafafa',
-          bodySortBg: '#fafafa',
-          headerSortActiveBg: '#fafafa',
-          headerSortHoverBg: '#fafafa',
-          fixedHeaderSortActiveBg: '#fafafa',
-          footerBg: '#fafafa'
+          headerBg: '#F8FAFC',
+          rowHoverBg: '#F8FAFC',
+          bodySortBg: '#F8FAFC',
+          headerSortActiveBg: '#F1F5F9',
+          headerSortHoverBg: '#F1F5F9',
+          fixedHeaderSortActiveBg: '#F1F5F9',
+          footerBg: '#F8FAFC',
+          borderColor: '#EEF2F6',
         },
         Layout: {
-          //顶部背景色
-          headerBg: '#fafafa',
-          //侧边栏背景色
-          siderBg: 'white',
-          //主体部分背景色
-          bodyBg: '#f5f5f5',
-          //顶部高度
-          headerHeight: 64,
-          //顶部内边距
-          headerPadding: 0
+          headerBg: '#FFFFFF',
+          siderBg: '#F7F8FA',
+          bodyBg: '#FFFFFF',
+          headerHeight: 56,
+          headerPadding: 0,
+        },
+        Card: {
+          borderRadiusLG: 12,
         },
         Tabs: {
-          cardBg: 'white'
+          cardBg: '#FFFFFF',
         },
         Menu: {
-          itemActiveBg: 'rgba(0,0,0,0.05)'
+          itemBg: 'transparent',
+          subMenuItemBg: 'transparent',
+          itemActiveBg: activeBgColorLight,
+          itemSelectedBg: activeBgColorLight,
+          itemSelectedColor: colorPrimary,
+          itemHoverBg: 'rgba(15, 23, 42, 0.045)',
+          itemColor: '#475569',
+          itemHoverColor: '#0F172A',
+          itemBorderRadius: 8,
+          itemMarginInline: 8,
+          itemHeight: 38,
+        },
+        Button: {
+          primaryShadow: 'none',
+          dangerShadow: 'none',
         },
         QRCode: {
-          colorBgContainer: '#ffffff',
+          colorBgContainer: '#FFFFFF',
           colorBgMask: 'rgba(255, 255, 255, 0.75)',
         },
         Tag: {
-          defaultBg: '#fafafa',
-          defaultColor: 'rgba(0, 0, 0, 0.88)',
+          defaultBg: '#F8FAFC',
+          defaultColor: '#334155',
         },
       }
     }
-  }), [colorPrimary, activeBgColor])
+  }), [colorPrimary, activeBgColorDark, hoverAndActiveBgColorDark, activeBgColorLight, hoverAndActiveBgColorLight])
 
   setMessageApi(api)
 

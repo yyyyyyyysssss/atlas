@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { List, Button, App, theme, Typography, Flex, Modal, Alert, Space } from 'antd';
+import { List, Button, App, theme, Typography, Flex, Modal, Alert, Space, Tag } from 'antd';
 import {
     LockOutlined, MailOutlined, MobileOutlined,
     FileProtectOutlined, GoogleOutlined, GithubOutlined,
@@ -39,7 +39,8 @@ const PROVIDER_META = {
 
 const UserProviderItem = ({
     context,
-    refresh
+    refresh,
+    layout = 'list'
 }) => {
     const { token } = theme.useToken();
     const { modal, message } = App.useApp();
@@ -150,11 +151,126 @@ const UserProviderItem = ({
 
     return (
         <>
+            {layout === 'card' ? (
+                <div
+                    style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+                        gap: 16,
+                    }}
+                >
+                    {providers.map((item) => {
+                        const meta = PROVIDER_META[item.provider] || {
+                            name: item.provider.toUpperCase(),
+                            icon: UserOutlined,
+                            color: token.colorTextSecondary,
+                            canUnbind: true,
+                            isSvg: false,
+                        };
+                        const iconColor = item.provider === 'github' ? token.colorText : meta.color;
+                        const renderCardAvatar = () => {
+                            if (meta.isSvg) {
+                                return (
+                                    <img
+                                        src={meta.icon}
+                                        alt={meta.name}
+                                        style={{
+                                            width: 22,
+                                            height: 22,
+                                            display: 'block',
+                                            filter: item.isBound ? 'none' : 'grayscale(100%)',
+                                            opacity: item.isBound ? 1 : 0.45,
+                                        }}
+                                    />
+                                );
+                            }
+                            const IconComponent = meta.icon;
+                            return (
+                                <IconComponent
+                                    style={{
+                                        fontSize: 22,
+                                        color: item.isBound ? iconColor : token.colorTextDisabled,
+                                    }}
+                                />
+                            );
+                        };
+
+                        return (
+                            <div
+                                key={item.id || item.provider}
+                                className="atlas-surface-card"
+                                style={{
+                                    padding: 20,
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    justifyContent: 'space-between',
+                                    gap: 16,
+                                }}
+                            >
+                                <Flex vertical gap={12}>
+                                    <Flex align="center" justify="space-between" gap={12}>
+                                        <Flex align="center" gap={12}>
+                                            <Flex
+                                                align="center"
+                                                justify="center"
+                                                style={{
+                                                    width: 42,
+                                                    height: 42,
+                                                    borderRadius: token.borderRadius,
+                                                    background: token.colorFillAlter,
+                                                    border: `1px solid ${token.colorBorderSecondary}`,
+                                                    flexShrink: 0,
+                                                }}
+                                            >
+                                                {renderCardAvatar()}
+                                            </Flex>
+                                            <Flex vertical gap={2}>
+                                                <Text strong style={{ fontSize: 15 }}>{meta.name}</Text>
+                                                <Text type="secondary" style={{ fontSize: 12 }}>
+                                                    {item.isBound && item.boundName ? item.boundName : (item.isBound ? '支持一键快捷登录' : '尚未关联账号')}
+                                                </Text>
+                                            </Flex>
+                                        </Flex>
+                                        <Tag
+                                            color={item.isBound ? 'success' : 'default'}
+                                            bordered={false}
+                                            style={{ marginInlineEnd: 0, fontSize: 11 }}
+                                        >
+                                            {item.isBound ? '已关联' : '未关联'}
+                                        </Tag>
+                                    </Flex>
+
+                                    <Text type="secondary" style={{ fontSize: 13, lineHeight: '20px' }}>
+                                        {item.isBound
+                                            ? `已关联 ${meta.name}，登录时可直接通过该渠道进行身份认证。`
+                                            : `关联 ${meta.name} 后，可使用该第三方账号一键快捷登录 Atlas。`}
+                                    </Text>
+                                </Flex>
+
+                                <Flex align="center" justify="flex-end" style={{ paddingTop: 12, borderTop: `1px solid ${token.colorBorderSecondary}` }}>
+                                    {meta.canUnbind || !item.isBound ? (
+                                        <Button
+                                            block={!item.isBound}
+                                            type={item.isBound ? 'default' : 'primary'}
+                                            danger={item.isBound}
+                                            loading={loadingKey === item.provider}
+                                            onClick={(e) => handleAction(item, e)}
+                                        >
+                                            {item.isBound ? '解除关联' : `关联 ${meta.name}`}
+                                        </Button>
+                                    ) : (
+                                        <Text type="secondary" style={{ fontSize: 12 }}>核心主账号 · 不可解绑</Text>
+                                    )}
+                                </Flex>
+                            </div>
+                        );
+                    })}
+                </div>
+            ) : (
             <List
                 itemLayout="horizontal"
                 dataSource={providers}
                 renderItem={(item) => {
-                    // 获取当前渠道的元数据，如果没有匹配到则做防呆兜底
                     const meta = PROVIDER_META[item.provider] || {
                         name: item.provider.toUpperCase(),
                         icon: UserOutlined,
@@ -162,8 +278,8 @@ const UserProviderItem = ({
                         canUnbind: true,
                         isSvg: false,
                     };
+                    const iconColor = item.provider === 'github' ? token.colorText : meta.color;
 
-                    // 动态拼装描述文案
                     let description = item.isBound ? `已绑定。可使用 ${meta.name} 一键登录。` : '未绑定。';
                     if (item.isBound && item.boundName) {
                         description = `已绑定：${item.boundName}。可用于一键快捷登录。`;
@@ -179,7 +295,6 @@ const UserProviderItem = ({
                                         width: 20,
                                         height: 20,
                                         display: 'block',
-                                        // 如果未绑定，做置灰和半透明处理
                                         filter: item.isBound ? 'none' : 'grayscale(100%)',
                                         opacity: item.isBound ? 1 : 0.4,
                                     }}
@@ -191,7 +306,7 @@ const UserProviderItem = ({
                                 <IconComponent
                                     style={{
                                         fontSize: 20,
-                                        color: item.isBound ? meta.color : token.colorTextDisabled,
+                                        color: item.isBound ? iconColor : token.colorTextDisabled,
                                         opacity: item.isBound ? 1 : 0.4,
                                     }}
                                 />
@@ -202,7 +317,6 @@ const UserProviderItem = ({
                     return (
                         <List.Item
                             actions={[
-                                // 如果平台允许解绑，或者当前处于未绑定状态，才渲染操作按钮
                                 meta.canUnbind || !item.isBound ? (
                                     <Button
                                         key="action-btn"
@@ -231,6 +345,7 @@ const UserProviderItem = ({
                     );
                 }}
             />
+            )}
             <Modal
                 title={
                     <div style={{ marginBottom: 16 }}>

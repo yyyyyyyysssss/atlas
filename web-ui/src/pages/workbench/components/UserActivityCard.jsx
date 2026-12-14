@@ -53,11 +53,10 @@ const UserActivityCard = ({ limit = 10 }) => {
             title={
                 <Flex align="center" gap={8}>
                     <History size={18} color={token.colorPrimary} />
-                    <span>我的动态</span>
+                    <span>近期安全活动</span>
                 </Flex>
             }
-            variant="borderless"
-            style={{ height: '100%' }}
+            style={{ height: '100%', border: `1px solid ${token.colorBorderSecondary}` }}
         >
             {/* 3. 给滚动区域设置容器 ref 和固定高度/overflow */}
             <div

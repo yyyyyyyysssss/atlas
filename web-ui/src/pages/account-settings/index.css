@@ -1,1 +1,7 @@
+.atlas-credential-rows > div:last-child > div {
+  border-bottom: none !important;
+}
 
+.atlas-mfa-card > div:last-child {
+  border-bottom: none !important;
+}

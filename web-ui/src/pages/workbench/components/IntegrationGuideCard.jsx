@@ -83,7 +83,7 @@ const IntegrationGuideCard = () => {
                     {t('完整文档中心')} <ExternalLink size={12} />
                 </Button>
             }
-            variant="borderless"
+            style={{ border: `1px solid ${token.colorBorderSecondary}` }}
         >
             <Flex vertical gap={16}>
                 <Row gutter={[16, 16]}>

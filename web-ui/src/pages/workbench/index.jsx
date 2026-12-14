@@ -1,37 +1,48 @@
-import React, { useMemo, useState } from 'react';
-import {
-  Col, Row,
-  Flex, Layout, theme
-} from 'antd';
-import './index.css'
+import React from 'react';
+import { Col, Flex, Row, theme } from 'antd';
+import { useRequest } from 'ahooks';
+import './index.css';
 import HeaderCard from './components/HeaderCard';
 import ProjectShortcutCard from './components/ProjectShortcutCard';
-import AccountSecurityCard from './components/AccountSecurityCard';
 import UserActivityCard from './components/UserActivityCard';
-import { useSelector } from 'react-redux';
 import IntegrationGuideCard from './components/IntegrationGuideCard';
 import MyApplicationsCard from './components/MyApplicationsCard';
-
-const { Content } = Layout;
+import { useConsoleAccess } from '../../hooks/useConsoleAccess';
+import { fetchAccountSecurity } from '../../services/AccountService';
+import Loading from '../../components/loading';
+import OverviewPanel from '../account-settings/OverviewPanel';
 
 const Workbench = () => {
+  const { token } = theme.useToken();
+  const { hasConsoleAccess, isAdmin, isDeveloper } = useConsoleAccess();
 
-  const { token } = theme.useToken()
+  const { data: securityData, loading: securityLoading } = useRequest(
+    fetchAccountSecurity,
+    {
+      ready: !hasConsoleAccess,
+    }
+  );
 
-  const roles = useSelector((state) => state.auth.authInfo?.roles || [])
-
-  const isDeveloper = useMemo(() => roles.includes('developer'), [roles])
+  // 普通用户无控制台权限时，工作台直接呈现个人身份中心安全总览
+  if (!hasConsoleAccess) {
+    return (
+      <Loading spinning={securityLoading || !securityData} tip="正在载入个人身份总览...">
+        <OverviewPanel context={securityData} />
+      </Loading>
+    );
+  }
 
   return (
-    <Content style={{ padding: token.paddingLG }}>
+    <div style={{ maxWidth: 1360, width: '100%', margin: '0 auto' }}>
       <Flex vertical gap={token.marginLG}>
         <HeaderCard />
 
         <Row gutter={[token.marginLG, token.marginLG]}>
           <Col xs={24} lg={16} xl={17}>
             <Flex vertical gap={token.marginLG}>
-              {isDeveloper === true ? <ProjectShortcutCard /> : <MyApplicationsCard />}
-              {isDeveloper === true ? <IntegrationGuideCard /> : <AccountSecurityCard />}
+              {(isAdmin || isDeveloper) && <ProjectShortcutCard />}
+              {(isAdmin || isDeveloper) && <IntegrationGuideCard />}
+              {(isAdmin || isDeveloper) && <MyApplicationsCard />}
             </Flex>
           </Col>
 
@@ -40,7 +51,7 @@ const Workbench = () => {
           </Col>
         </Row>
       </Flex>
-    </Content>
+    </div>
   );
 };
 

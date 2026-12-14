@@ -18,7 +18,7 @@ import { useAuthEvent } from '../../../events/AuthEventBus';
 
 const { Text, Title } = Typography;
 
-const WalletItem = ({ context, refresh }) => {
+const WalletItem = ({ context, refresh, layout = 'list' }) => {
     const { token } = theme.useToken();
     const { message } = App.useApp();
 
@@ -140,7 +140,190 @@ const WalletItem = ({ context, refresh }) => {
         setTargetItem(null)
     }
 
+    const cardBody = layout === 'card' ? (
+        <div
+            className="atlas-surface-card"
+            style={{
+                padding: 20,
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                gap: 16,
+                height: '100%',
+            }}
+        >
+            <Flex vertical gap={14}>
+                <Flex align="center" gap={12}>
+                    <Flex
+                        align="center"
+                        justify="center"
+                        style={{
+                            width: 40,
+                            height: 40,
+                            borderRadius: token.borderRadius,
+                            background: isBound ? token.controlItemBgActive : token.colorFillAlter,
+                            color: getIconColor(),
+                            flexShrink: 0,
+                        }}
+                    >
+                        {isBound && web3Wallets[0]?.address ? (
+                            <WalletAvatar address={web3Wallets[0].address} size={26} />
+                        ) : (
+                            <Wallet size={20} />
+                        )}
+                    </Flex>
+                    <Flex vertical gap={2}>
+                        <Text strong style={{ fontSize: 15 }}>Web3 加密钱包</Text>
+                        <Text type="secondary" style={{ fontSize: 12 }}>
+                            {isBound ? `已绑定 · ${web3Wallets.length} 个钱包地址` : '未绑定 · 支持链下签名登录'}
+                        </Text>
+                    </Flex>
+                </Flex>
+
+                {isBound ? (
+                    <Flex vertical gap={8}>
+                        {web3Wallets.map((item) => (
+                            <Flex
+                                key={item.id || item.address}
+                                align="center"
+                                justify="space-between"
+                                gap={8}
+                                style={{
+                                    padding: '8px 10px',
+                                    borderRadius: token.borderRadiusSM,
+                                    background: token.colorFillAlter,
+                                    border: `1px solid ${token.colorBorderSecondary}`,
+                                }}
+                            >
+                                <Flex align="center" gap={8} style={{ minWidth: 0, flex: 1 }}>
+                                    <WalletAvatar address={item.address || '0x0'} size={22} />
+                                    <Flex vertical gap={1} style={{ minWidth: 0, flex: 1 }}>
+                                        <Text
+                                            strong
+                                            className="atlas-mono"
+                                            ellipsis
+                                            style={{ fontSize: 12, cursor: 'pointer' }}
+                                            title="点击复制完整地址"
+                                            onClick={async (e) => {
+                                                e.stopPropagation();
+                                                await navigator.clipboard.writeText(item.address);
+                                                message.success('地址已复制');
+                                            }}
+                                        >
+                                            {item.address ? item.address.replace(/(.{6}).*(.{4})/, '$1...$2') : '未知凭证'}
+                                        </Text>
+                                        <Text type="secondary" style={{ fontSize: 11 }}>
+                                            {item.label || 'Web3 Wallet'} · {item.createTime || '-'}
+                                        </Text>
+                                    </Flex>
+                                </Flex>
+                                <Button
+                                    type="text"
+                                    danger
+                                    size="small"
+                                    aria-label="解绑钱包"
+                                    icon={<Trash2 size={14} />}
+                                    onClick={(e) => handleOpenUnbindModal(item, e)}
+                                />
+                            </Flex>
+                        ))}
+                    </Flex>
+                ) : (
+                    <Text type="secondary" style={{ fontSize: 13, lineHeight: '20px' }}>
+                        连接 MetaMask 等 Web3 钱包并完成链下签名，无需密码即可验证身份。
+                    </Text>
+                )}
+            </Flex>
+
+            <ConnectButton.Custom>
+                {({ account, chain, openAccountModal, openConnectModal: openConnect, authenticationStatus, mounted }) => {
+                    const ready = mounted && authenticationStatus !== 'loading';
+                    const currentAddress = account?.address || (isConnected ? address : '');
+                    const connected = Boolean((ready && account?.address && chain) || (isConnected && address));
+                    const isCurrentAddressBound = Boolean(connected && currentAddress) && web3Wallets.some(
+                        (wallet) => wallet.address && wallet.address.toLowerCase() === currentAddress.toLowerCase()
+                    );
+                    const displayAddr = account?.displayName || (currentAddress ? currentAddress.replace(/(.{6}).*(.{4})/, '$1...$2') : '');
+
+                    return (
+                        <Flex vertical gap={10}>
+                            {connected && (
+                                <Flex
+                                    align="center"
+                                    justify="space-between"
+                                    gap={8}
+                                    onClick={openAccountModal}
+                                    style={{
+                                        padding: '6px 10px',
+                                        borderRadius: token.borderRadiusSM,
+                                        background: token.colorFillAlter,
+                                        border: `1px solid ${token.colorBorderSecondary}`,
+                                        cursor: 'pointer',
+                                    }}
+                                    title="点击管理或切换已连接的钱包"
+                                >
+                                    <Flex align="center" gap={8} style={{ minWidth: 0 }}>
+                                        <WalletAvatar address={currentAddress || '0x0'} size={20} />
+                                        <Text className="atlas-mono" ellipsis style={{ fontSize: 12, fontWeight: 500 }}>
+                                            {displayAddr}
+                                        </Text>
+                                    </Flex>
+                                    <Text
+                                        style={{
+                                            fontSize: 11,
+                                            color: isCurrentAddressBound ? token.colorSuccess : token.colorPrimary,
+                                            flexShrink: 0,
+                                            fontWeight: 500,
+                                        }}
+                                    >
+                                        {isCurrentAddressBound ? '当前已绑定' : '已连接 · 切换'}
+                                    </Text>
+                                </Flex>
+                            )}
+
+                            {!connected ? (
+                                <Button
+                                    block
+                                    type={isBound ? 'default' : 'primary'}
+                                    onClick={() => {
+                                        const trigger = openConnect || openConnectModal;
+                                        if (trigger) {
+                                            trigger();
+                                        } else {
+                                            message.error({ content: '钱包插件未就绪，请刷新重试', key: 'wallet_action' });
+                                        }
+                                    }}
+                                >
+                                    {isBound ? '连接新钱包' : '连接钱包'}
+                                </Button>
+                            ) : !isCurrentAddressBound ? (
+                                <Button
+                                    block
+                                    type="primary"
+                                    loading={web3RegisterOptionsLoading || web3BindLoading}
+                                    onClick={handleOpenBindModal}
+                                >
+                                    立即绑定当前钱包
+                                </Button>
+                            ) : (
+                                <Button
+                                    block
+                                    type="default"
+                                    onClick={openAccountModal}
+                                >
+                                    切换 / 断开已连接钱包
+                                </Button>
+                            )}
+                        </Flex>
+                    );
+                }}
+            </ConnectButton.Custom>
+        </div>
+    ) : null;
+
     return (
+        <>
+        {layout === 'card' ? cardBody : (
         <Flex
             vertical
             style={{
@@ -321,6 +504,8 @@ const WalletItem = ({ context, refresh }) => {
                     </motion.div>
                 )}
             </AnimatePresence>
+        </Flex>
+        )}
 
             <Modal
                 title={
@@ -407,7 +592,7 @@ const WalletItem = ({ context, refresh }) => {
                     </SecurityStepVerify>
                 )}
             </Modal>
-        </Flex>
+        </>
     );
 };
 
@@ -503,7 +688,7 @@ export const WalletConnectionCapsule = ({ isConnected, address, displayName, onC
             {/* 名称 */}
             <span style={{
                 fontSize: currentSize.fontSize,
-                ffontWeight: size === 'large' ? 600 : 500,
+                fontWeight: size === 'large' ? 600 : 500,
                 color: isConnected ? token.colorText : token.colorTextTertiary
             }}>
                 {displayName || '未连接'}

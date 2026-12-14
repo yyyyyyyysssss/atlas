@@ -103,3 +103,18 @@ body {
 .hover-scrollbar:hover {
   scrollbar-color: var(--ant-control-item-bg-active) transparent;
 }
+
+.atlas-workspace-trigger {
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.atlas-workspace-trigger:hover {
+  border-color: var(--ant-color-border) !important;
+  background-color: var(--ant-control-item-bg-hover) !important;
+}
+
+@media (max-width: 900px) {
+  .atlas-personal-sider {
+    width: 196px !important;
+  }
+}

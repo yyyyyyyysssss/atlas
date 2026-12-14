@@ -89,7 +89,7 @@ const AccountSecurityCard = () => {
                     安全设置
                 </Button>
             }
-            variant="borderless"
+            style={{ border: `1px solid ${token.colorBorderSecondary}` }}
         >
             {loading ? (
                 <Skeleton active paragraph={{ rows: 5 }} />

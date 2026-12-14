@@ -115,16 +115,33 @@ const EmailItem = ({ context, refresh }) => {
                 }}
             >
                 {/* 左侧：图标 + 标题与描述 */}
-                <Flex gap={16} align="flex-start" style={{ flex: 1 }}>
-                    <div style={{ padding: 12, background: token.colorFillAlter, borderRadius: '50%', display: 'flex' }}>
-                        <MailOutlined style={{ color: token.colorPrimary, fontSize: 20 }} />
-                    </div>
-                    <Flex vertical gap={4}>
-                        <Text strong style={{ fontSize: 16 }}>电子邮箱</Text>
-                        <Text style={{ color: token.colorTextDescription, fontSize: 14, lineHeight: '22px' }}>
+                <Flex gap={14} align="center" style={{ flex: 1 }}>
+                    <Flex
+                        align="center"
+                        justify="center"
+                        style={{
+                            width: 40,
+                            height: 40,
+                            background: boundEmail ? token.controlItemBgActive : token.colorFillAlter,
+                            borderRadius: token.borderRadius,
+                            flexShrink: 0,
+                        }}
+                    >
+                        <MailOutlined style={{ color: boundEmail ? token.colorPrimary : token.colorTextSecondary, fontSize: 18 }} />
+                    </Flex>
+                    <Flex vertical gap={2}>
+                        <Flex align="center" gap={8}>
+                            <Text strong style={{ fontSize: 15 }}>电子邮箱</Text>
+                            {boundEmail && (
+                                <Text className="atlas-mono" style={{ fontSize: 13, color: token.colorTextSecondary }}>
+                                    {boundEmail}
+                                </Text>
+                            )}
+                        </Flex>
+                        <Text style={{ color: token.colorTextDescription, fontSize: 13, lineHeight: '20px' }}>
                             {boundEmail
-                                ? `已绑定：${boundEmail}。用于接收安全通知、重置密码及验证码登录。`
-                                : '未绑定电子邮箱。绑定后可用于接收通知与找回密码。'}
+                                ? '用于接收安全提醒、密码找回与验证码登录。'
+                                : '未绑定电子邮箱，绑定后可用于接收安全通知与找回密码。'}
                         </Text>
                     </Flex>
                 </Flex>
@@ -132,7 +149,7 @@ const EmailItem = ({ context, refresh }) => {
                 {/* 右侧：标签 + 操作按钮 */}
                 <Flex align="center" gap={12} style={{ justifyContent: 'flex-end' }}>
                     {boundEmail && (
-                        <Tag color={emailVerified ? "success" : "warning"} bordered={false}>
+                        <Tag color={emailVerified ? "success" : "warning"} bordered={false} style={{ marginInlineEnd: 0 }}>
                             {emailVerified ? "已验证" : "未验证"}
                         </Tag>
                     )}
@@ -140,7 +157,7 @@ const EmailItem = ({ context, refresh }) => {
                         type={boundEmail ? "default" : "primary"}
                         onClick={handleEmailAction}
                     >
-                        {boundEmail ? "修改" : "绑定"}
+                        {boundEmail ? "更换邮箱" : "绑定邮箱"}
                     </Button>
                 </Flex>
             </Flex>

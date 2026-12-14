@@ -50,7 +50,7 @@ spring:
                 - name: forwardClientCertificate
                   args:
                     required: true
-                    mode: FORWARDED
+                    mode: TRAEFIK
 
             # 认证服务
             - id: auth_route

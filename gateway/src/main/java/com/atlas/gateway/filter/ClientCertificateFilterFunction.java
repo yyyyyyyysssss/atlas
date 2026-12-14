@@ -31,6 +31,8 @@ public final class ClientCertificateFilterFunction {
 
     private static final String CLIENT_CERT_CHAIN_HEADER = "Client-Cert-Chain";
 
+    private static final String TRAEFIK_CLIENT_CERT_HEADER = "X-Forwarded-Tls-Client-Cert";
+
     private ClientCertificateFilterFunction() {
     }
 
@@ -41,6 +43,7 @@ public final class ClientCertificateFilterFunction {
             ClientCertificateChain certificate = switch (mode) {
                 case LOCAL -> resolveLocalCertificate(request);
                 case FORWARDED -> resolveForwardedCertificate(request);
+                case TRAEFIK -> resolveTraefikCertificate(request);
             };
             if (certificate == null && required) {
                 throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Client certificate is required");
@@ -62,6 +65,7 @@ public final class ClientCertificateFilterFunction {
                             // 清理外部传入的证书请求头
                             headers.remove(CLIENT_CERT_HEADER);
                             headers.remove(CLIENT_CERT_CHAIN_HEADER);
+                            headers.remove(TRAEFIK_CLIENT_CERT_HEADER);
                             // 设置 RFC 9440 标准证书请求头
                             if (finalCertificate != null) {
                                 headers.add(CLIENT_CERT_HEADER, finalCertificate);
@@ -127,6 +131,50 @@ public final class ClientCertificateFilterFunction {
 
         } catch (Exception e) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid forwarded client certificate", e);
+        }
+    }
+
+    /**
+     * 从 Traefik passTLSClientCert (pem: true) 转发的请求头中解析证书。
+     * Traefik 格式：URL 编码后的无头尾纯 Base64 字符串，多张证书之间以逗号分隔。
+     */
+    private static ClientCertificateChain resolveTraefikCertificate(ServerRequest request) {
+        String encodedHeader = request.headers().firstHeader(TRAEFIK_CLIENT_CERT_HEADER);
+        if (!StringUtils.hasText(encodedHeader)) {
+            return null;
+        }
+
+        try {
+            String decoded = UriUtils.decode(encodedHeader, StandardCharsets.UTF_8);
+            String[] parts = decoded.split(",");
+
+            CertificateFactory factory = CertificateFactory.getInstance("X.509");
+            List<X509Certificate> certificates = new ArrayList<>(parts.length);
+
+            for (String part : parts) {
+                String cleanBase64 = part.replaceAll("\\s+", "");
+                if (!StringUtils.hasText(cleanBase64)) {
+                    continue;
+                }
+                byte[] derBytes = Base64.getDecoder().decode(cleanBase64);
+                try (ByteArrayInputStream inputStream = new ByteArrayInputStream(derBytes)) {
+                    certificates.add((X509Certificate) factory.generateCertificate(inputStream));
+                }
+            }
+
+            if (certificates.isEmpty()) {
+                return null;
+            }
+
+            // 第一张为终端客户端证书，其余为中间 CA 证书链
+            X509Certificate leaf = certificates.getFirst();
+            List<X509Certificate> chain = certificates.size() > 1
+                    ? List.copyOf(certificates.subList(1, certificates.size()))
+                    : List.of();
+
+            return new ClientCertificateChain(leaf, chain);
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid Traefik client certificate", e);
         }
     }
 
